@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+<title>バスケ スコアシート</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="sheet.css">
+</head>
+<body>
+
+<!-- 起動時のバインダー表紙（タップでも開く。app.js の binderIntro が外す）
+     表紙の絵柄は起動ごとにランダム（ダンク／ボール／コート／レア金） -->
+<div id="binderCover">
+  <div class="binder-spine">
+    <span class="binder-ring"></span>
+    <span class="binder-ring"></span>
+    <span class="binder-ring"></span>
+    <span class="binder-ring"></span>
+  </div>
+  <img class="cover-art art-dunk" src="cover_dunk.svg" alt="">
+  <svg class="cover-art art-ball" viewBox="0 0 200 200" aria-hidden="true">
+    <circle cx="100" cy="100" r="96" class="ball-body"/>
+    <path d="M4 100 H196" class="ball-seam"/>
+    <path d="M100 4 V196" class="ball-seam"/>
+    <path d="M16 40 Q100 98 184 40" class="ball-seam"/>
+    <path d="M16 160 Q100 102 184 160" class="ball-seam"/>
+    <path d="M40 16 Q98 100 40 184" class="ball-seam"/>
+    <path d="M160 16 Q102 100 160 184" class="ball-seam"/>
+  </svg>
+  <svg class="cover-art art-court" viewBox="0 0 300 320" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <g stroke="none">
+      <rect x="174" y="111" width="116" height="98" fill="rgba(255,255,255,.08)"/>
+      <circle cx="174" cy="160" r="36" fill="rgba(255,255,255,.05)"/>
+      <path d="M10 124 A36 36 0 0 1 10 196 Z" fill="rgba(255,255,255,.05)"/>
+    </g>
+    <g fill="none" stroke="rgba(255,255,255,.45)" stroke-width="3.5">
+      <rect x="10" y="10" width="280" height="300"/>
+      <path d="M10 124 A36 36 0 0 1 10 196"/>
+      <circle cx="258" cy="160" r="7"/>
+      <rect x="174" y="111" width="116" height="98"/>
+      <circle cx="174" cy="160" r="36"/>
+      <path d="M258 135 A25 25 0 0 0 258 185"/>
+      <path d="M290 28 H230 A135 135 0 0 0 230 292 H290"/>
+      <path d="M200 103 V111 M228 103 V111 M256 103 V111 M200 209 V217 M228 209 V217 M256 209 V217"/>
+    </g>
+    <g stroke="rgba(255,255,255,.45)" stroke-width="6">
+      <line x1="266" y1="142" x2="266" y2="178"/>
+    </g>
+  </svg>
+  <svg class="cover-art art-ball-d" viewBox="0 0 200 200" aria-hidden="true">
+    <ellipse cx="100" cy="188" rx="72" ry="9" fill="rgba(0,0,0,.45)"/>
+    <circle cx="100" cy="98" r="94" class="ball-body"/>
+    <path d="M6 98 H194" class="ball-seam"/>
+    <path d="M100 4 V192" class="ball-seam"/>
+    <path d="M15 38 Q100 96 185 38" class="ball-seam"/>
+    <path d="M15 158 Q100 100 185 158" class="ball-seam"/>
+    <path d="M38 15 Q96 98 38 181" class="ball-seam"/>
+    <path d="M162 15 Q104 98 162 181" class="ball-seam"/>
+  </svg>
+  <img class="cover-art art-tiger" src="cover_tiger.svg" alt="">
+  <div class="binder-main">
+    <div class="binder-title">ミニバス<br>スコアシート</div>
+    <div class="binder-version">バージョン 1.0</div>
+    <div class="binder-credit">作：バスケおっさん</div>
+  </div>
+</div>
+
+<header id="appbar" class="noprint">
+  <h1>🏀 バスケ スコアシート</h1>
+  <div class="appbar-actions">
+    <button id="btnUndo" type="button">↩ 元に戻す</button>
+  </div>
+</header>
+
+<nav id="tabs" class="noprint">
+  <button type="button" data-tab="info" class="active">試合情報</button>
+  <button type="button" data-tab="roster">選手登録</button>
+  <button type="button" data-tab="record">記録</button>
+  <button type="button" data-tab="fix">修正</button>
+  <button type="button" data-tab="sheet">公式シート</button>
+</nav>
+
+<div id="voiceStatus" class="voice-status noprint" role="status"></div>
+
+<div id="practiceBanner" class="practice-banner noprint" style="display:none">
+  <span>🎓 れんしゅうモード中（本番のデータには影響しません）</span>
+  <button type="button" id="btnExitPractice">本番に戻る</button>
+</div>
+
+<div id="voiceToast" class="voice-toast noprint" style="display:none"></div>
+
+<main>
+  <!-- ===== 試合情報 ===== -->
+  <section id="tab-info" class="tabpage active">
+    <h2>試合情報</h2>
+    <div class="form-grid">
+      <label>大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）第○回 ミニバスケットボール大会"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>日付 <input type="date" id="gDate"></label>
+      <label>開始時間 <input type="time" id="gTime"></label>
+      <label>会場 <span class="input-row"><input type="text" id="gVenue"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>試合No.（Game No.） <span class="input-row"><input type="text" id="gGameNo" placeholder="例）2"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>試合終了時間 <input type="time" id="gEndTime"></label>
+    </div>
+    <h2>審判・TO</h2>
+    <div class="form-grid">
+      <label>クルーチーフ <span class="input-row"><input type="text" id="gCrewChief"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>アンパイア <span class="input-row"><input type="text" id="gUmpire"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>スコアラー <span class="input-row"><input type="text" id="gScorer"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>タイマー <span class="input-row"><input type="text" id="gTimer"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>A・スコアラー <span class="input-row"><input type="text" id="gAScorer"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label class="long-label">ショットクロックオペレイター <span class="input-row"><input type="text" id="gShotClock"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+    </div>
+    <h2>ルール設定</h2>
+    <div class="form-grid checks">
+      <label class="check"><input type="checkbox" id="gUse3pt"> 3ポイントを採用する</label>
+      <label class="check"><input type="checkbox" id="gFinished"> 試合終了（最終スコアを確定）</label>
+    </div>
+    <div class="danger-zone">
+      <button id="btnNewGame" type="button" class="danger">新しい試合（今の試合は過去の試合に自動保存）</button>
+    </div>
+    <div id="practiceSection">
+      <h2>れんしゅうモード</h2>
+      <p class="hint">架空の試合（さくらミニバス対ひまわりミニバス）で、得点やファウルの入力を練習できます。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。</p>
+      <button id="btnPractice" type="button" class="practice-open">🎓 れんしゅうモードで開く</button>
+    </div>
+    <h2>過去の試合</h2>
+    <div id="archiveList"></div>
+    <h2>データのバックアップと画面</h2>
+    <p class="hint">試合データを1つのファイルに書き出しておくと、機種変更や故障のときに、そのファイルから元通りに戻せます。進行中の試合・過去の試合・れんしゅうモードのデータが全部入ります。書き出したファイルは、Googleドライブなどに置いておくと安心です。</p>
+    <div>
+      <button id="btnBackupExport" type="button" class="btn-line">💾 バックアップを書き出す</button>
+      <button id="btnBackupImport" type="button" class="btn-line">📂 バックアップから戻す</button>
+    </div>
+    <input type="file" id="backupFileInput" accept=".json,application/json" style="display:none">
+    <p class="hint">「試合終了」にチェックすると、その時点のデータをアプリ内に自動でも保存します（自動バックアップ、最大3件）。アプリ内のうっかり操作への保険です。端末の故障や機種変更に備えるには、上のファイル書き出しもあわせてどうぞ。</p>
+    <p class="hint" id="autoBackupInfo"></p>
+    <div>
+      <button id="btnAutoBackupRestore" type="button" class="btn-line">↩ 自動バックアップから戻す</button>
+    </div>
+    <div class="form-grid checks" style="margin-top:14px">
+      <label class="check"><input type="checkbox" id="chkKeepScreenOn"> 試合中は画面を消さない（スリープ防止）</label>
+    </div>
+    <h2>背景のカスタマイズ</h2>
+    <p class="hint">変えるのは、画面いちばん後ろの背景だけです。公式シートの様式や、白いカードの部分は変わらないので、記録が見にくくなることはありません。写真を選んだ場合は、白をうっすら重ねて文字を読みやすくします。</p>
+    <div class="bg-swatches" id="bgSwatches">
+      <button type="button" class="bg-swatch" data-bg="default" style="background:#f4f6f8">デフォルト</button>
+      <button type="button" class="bg-swatch" data-bg="#ffffff" style="background:#ffffff">白</button>
+      <button type="button" class="bg-swatch" data-bg="#eceff1" style="background:#eceff1">薄グレー</button>
+      <button type="button" class="bg-swatch" data-bg="#e3f2fd" style="background:#e3f2fd">薄ブルー</button>
+      <button type="button" class="bg-swatch" data-bg="#e8f5e9" style="background:#e8f5e9">薄グリーン</button>
+      <button type="button" class="bg-swatch" data-bg="#fff3e0" style="background:#fff3e0">薄オレンジ</button>
+      <button type="button" class="bg-swatch" data-bg="#fce4ec" style="background:#fce4ec">薄ピンク</button>
+    </div>
+    <div style="margin-top:10px">
+      <button id="btnBgPick" type="button" class="btn-line">🖼 写真から選ぶ</button>
+      <button id="btnBgReset" type="button" class="btn-line">背景をリセット</button>
+    </div>
+    <input type="file" id="bgFileInput" accept="image/*" style="display:none">
+    <label class="bg-slider">写真の白かぶせ
+      <input type="range" id="bgOverlay" min="60" max="97" step="1" value="85">
+      <span id="bgOverlayVal">85%</span>
+    </label>
+    <p class="hint" id="bgStatus"></p>
+  </section>
+
+  <!-- ===== 選手登録 ===== -->
+  <section id="tab-roster" class="tabpage">
+    <p class="hint">選手を登録したら、「記録」タブでクォーターごとに先発の5人を選びます（記録タブでクォーターを切り替えると、そのQの出場が未設定の場合は選択画面が自動で開きます）。</p>
+    <div id="rosterEditors"></div>
+  </section>
+
+  <!-- ===== 記録 ===== -->
+  <section id="tab-record" class="tabpage">
+    <div class="voice-bar">
+      <button id="btnVoice" type="button" class="voice-mic">🎤 音声入力</button>
+      <div class="voice-team">
+        <span>対象チーム：</span>
+        <button type="button" id="voiceTeamA" class="vt active">A</button>
+        <button type="button" id="voiceTeamB" class="vt">B</button>
+        <span id="voiceTeamLabel"></span>
+      </div>
+    </div>
+    <p class="hint">音声コマンド例：「4番 2点」「7番 フリースロー」「5番 ファウル 2本」「5番 アンスポ 2本」「5番 テクニカル」「Bチーム」「タイムアウト」。間違えたら「元に戻す」で取り消せます。</p>
+    <div class="quarter-bar">
+      <span>記録するクォーター：</span>
+      <div class="qbtns" id="quarterBtns">
+        <button type="button" data-q="1" class="active">Q1</button>
+        <button type="button" data-q="2">Q2</button>
+        <button type="button" data-q="3">Q3</button>
+        <button type="button" data-q="4">Q4</button>
+        <button type="button" data-q="OT">OT</button>
+      </div>
+    </div>
+    <div class="tf-bar" id="tfBar"></div>
+    <div class="lineup-bar">
+      <button id="btnLineup" type="button">🏀 出場メンバーを選ぶ</button>
+      <span class="hint">現在のクォーターの先発5人を選ぶ画面を開きます（選び直しもできます）。</span>
+    </div>
+    <p class="hint">出場ボタンはタップで切り替わります（未出場 → ／先発 → ＼途中出場）。得点した選手は自動で出場扱いになります。</p>
+    <div class="rec-switch" id="recSwitch">
+      <button type="button" id="recTeamA" class="rec-team active"></button>
+      <button type="button" id="recTeamB" class="rec-team"></button>
+    </div>
+    <div id="recordPanels"></div>
+    <div id="recordSheetSide">
+      <h3 class="side-title">公式シート（入力に合わせて自動で反映）</h3>
+      <canvas id="sheetPreview" width="2481" height="3509"></canvas>
+    </div>
+  </section>
+
+  <!-- ===== 記録の修正 ===== -->
+  <section id="tab-fix" class="tabpage">
+    <h2>記録の修正</h2>
+    <p class="hint">これまでの記録の一覧です。行をタップすると、その記録をその場で直接修正できます（選手・点数・ファウルの種別・クォーターの変更と、1件だけの削除）。直すと合計と公式シートにも反映されます。</p>
+    <div id="fixList"></div>
+  </section>
+
+  <!-- ===== 公式シート ===== -->
+  <section id="tab-sheet" class="tabpage">
+    <p class="hint">JBA公式様式の画像の上に、記録した内容をそのまま描いたシートです。保存・共有のボタンはシートの下にあります。</p>
+    <div class="sheet-zoom noprint">
+      <button id="btnZoomOut" type="button">－ 縮小</button>
+      <span id="zoomLabel">100%</span>
+      <button id="btnZoomIn" type="button">＋ 拡大</button>
+      <button id="btnZoomFit" type="button">全体を表示</button>
+    </div>
+    <div class="sheet-scroll">
+      <canvas id="sheetCanvas" width="2481" height="3509"></canvas>
+    </div>
+    <div class="sheet-actions sheet-actions-bottom noprint">
+      <span class="sa-group">
+        <button type="button" data-act="saveImage">🖼 画像として保存</button>
+        <button type="button" data-act="shareImage">📤 画像を共有</button>
+      </span>
+      <span class="sa-group">
+        <button type="button" data-act="savePdf">📄 PDFで保存</button>
+        <button type="button" data-act="sharePdf">📤 PDFを共有</button>
+      </span>
+    </div>
+  </section>
+</main>
+
+<!-- 印刷専用ビュー（canvas画像だけをA4いっぱいに配置） -->
+<div id="printRoot" aria-hidden="true"><img id="printImg" alt=""></div>
+
+<!-- 名簿の呼び出し -->
+<div id="rosterModal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="rosterModalTitle">名簿を呼び出す</h3>
+    <div id="rosterModalList" class="pick-list"></div>
+    <div class="modal-row">
+      <button type="button" class="cancel" id="rosterModalCancel">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- 自動バックアップの選択 -->
+<div id="abModal" class="modal hidden">
+  <div class="modal-box">
+    <h3>自動バックアップから戻す</h3>
+    <div id="abModalList" class="pick-list"></div>
+    <div class="modal-row">
+      <button type="button" class="cancel" id="abModalCancel">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- ファウル種別ピッカー -->
+<div id="foulModal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="foulModalTitle">ファウルの種別</h3>
+    <div id="foulTypeBtns" class="foul-types"></div>
+    <p id="foulDesc" class="foul-desc"></p>
+    <button id="foulCancel" type="button" class="cancel">キャンセル</button>
+  </div>
+</div>
+
+<!-- タイムアウト経過分ピッカー -->
+<div id="toModal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="toModalTitle">タイムアウト</h3>
+    <div id="toMinuteBtns" class="minute-types"></div>
+    <p class="foul-desc">経過分は、クォーターの長さから残り時間の「分」を引いた数字です（6分クォーターで残り2分35秒なら「4分」）。</p>
+    <button id="toCancel" type="button" class="cancel">キャンセル</button>
+  </div>
+</div>
+
+<!-- 記録の修正モーダル -->
+<div id="editModal" class="modal hidden">
+  <div class="modal-box">
+    <h3>記録の修正</h3>
+    <p id="editDesc" class="edit-desc"></p>
+    <div id="editFields"></div>
+    <div class="modal-row">
+      <button id="editSave" type="button">保存する</button>
+      <button id="editCancel" type="button" class="cancel">キャンセル</button>
+    </div>
+    <button id="editDelete" type="button" class="delete-btn">この記録を削除</button>
+  </div>
+</div>
+
+<!-- メンバー表OCR：撮影／写真選択の選択 -->
+<div id="ocrSourceModal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="ocrSourceTitle">メンバー表を取り込む</h3>
+    <p class="hint">メンバー表を撮影するか、写真から選びます。読み取りは端末の中で行われ、写真や名前が外部に送られることはありません。結果は登録前に確認画面で直せます。</p>
+    <div class="modal-row">
+      <button id="ocrCapture" type="button">📷 撮影する</button>
+      <button id="ocrPick" type="button">🖼 写真から選ぶ</button>
+    </div>
+    <button id="ocrSourceCancel" type="button" class="cancel">キャンセル</button>
+  </div>
+</div>
+
+<!-- メンバー表OCR：読み取り結果の確認 -->
+<div id="ocrModal" class="modal hidden">
+  <div class="modal-box ocr-box">
+    <h3>読み取り結果の確認</h3>
+    <div id="ocrEdit">
+    <div class="voice-team ocr-team">
+      <span>登録先：</span>
+      <button type="button" id="ocrTeamA" class="vt">チームA</button>
+      <button type="button" id="ocrTeamB" class="vt">チームB</button>
+      <span id="ocrTeamName"></span>
+    </div>
+    <p class="hint">内容を確認し、間違いはその場で直してください。</p>
+    <div class="ocr-head"><span class="c-no">背番号</span><span class="c-name">氏名</span><span class="c-lic">ライセンス下3桁</span><span class="c-del"></span></div>
+    <div id="ocrRows"></div>
+    <button id="ocrAddRow" type="button" class="ocr-add">＋ 行を追加</button>
+    <div id="ocrRawWrap" class="hidden">
+      <h4>読み取れなかった行（参考）</h4>
+      <div id="ocrRaw" class="ocr-raw"></div>
+    </div>
+    <div class="modal-row">
+      <button id="ocrApply" type="button">この内容で登録する</button>
+      <button id="ocrCancel" type="button">やめる</button>
+    </div>
+    </div>
+    <div id="ocrDone" class="hidden">
+      <p id="ocrDoneMsg" class="edit-desc"></p>
+      <div class="modal-row">
+        <button id="ocrGoLineup" type="button">続けてQ1の出場メンバーを選ぶ</button>
+        <button id="ocrDoneClose" type="button" class="cancel">閉じる</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Q開始時：出場メンバー（先発5人）選択 -->
+<div id="lineupModal" class="modal hidden">
+  <div class="modal-box lineup-box">
+    <h3 id="lineupTitle">出場メンバーを選ぶ</h3>
+    <div class="voice-team lineup-team">
+      <span>チーム：</span>
+      <button type="button" id="lineupTeamA" class="vt">チームA</button>
+      <button type="button" id="lineupTeamB" class="vt">チームB</button>
+      <span id="lineupTeamName"></span>
+    </div>
+    <p id="lineupInfo" class="hint"></p>
+    <div id="lineupPlayers" class="lineup-players"></div>
+    <button id="lineupSame" type="button" class="lineup-same">前のQと同じメンバーにする</button>
+    <p id="lineupCount" class="lineup-count"></p>
+    <div class="modal-row">
+      <button id="lineupOk" type="button">確定する</button>
+      <button id="lineupCancel" type="button" class="cancel">キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<script src="form_b64_0.js"></script>
+<script src="form_b64_1.js"></script>
+<script src="form_b64_2.js"></script>
+<script src="form_b64_3.js"></script>
+<script src="form_b64_4.js"></script>
+<script src="form_b64_5.js"></script>
+<script src="form_b64_6.js"></script>
+<script src="form_b64_7.js"></script>
+<script src="form_image.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

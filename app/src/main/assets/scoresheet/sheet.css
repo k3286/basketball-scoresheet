@@ -1,0 +1,34 @@
+/* ============================================================
+   公式シート（canvas方式）用スタイル
+   様式そのものは JBA公式PDFの画像（form_image.js）であり、
+   記入は app.js が canvas 上に重ね描きする。
+   旧来の HTML/CSS による様式再現スタイルは廃止した。
+   ============================================================ */
+
+/* 画面表示：canvas を横幅いっぱいに（内部解像度 2481x3509 は維持） */
+#sheetCanvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #fff;
+}
+
+/* 印刷専用ビューは画面では非表示 */
+#printRoot { display: none; }
+
+/* ---------- 印刷 ---------- */
+@page { size: A4 portrait; margin: 0; }
+@media print {
+  #printRoot {
+    display: block !important;
+    margin: 0;
+    padding: 0;
+  }
+  #printRoot img {
+    width: 100%;
+    height: auto;
+    display: block;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

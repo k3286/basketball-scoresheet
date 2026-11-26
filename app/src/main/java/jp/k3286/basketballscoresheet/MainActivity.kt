@@ -1,0 +1,878 @@
+package jp.k3286.basketballscoresheet
+
+import android.Manifest
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import java.io.ByteArrayOutputStream
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.MediaStore
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.Base64
+import android.view.WindowManager
+import android.app.AlertDialog
+import android.webkit.JavascriptInterface
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * ミニバス スコアシート
+ *
+ * 単一 Activity + WebView の構成です。
+ * スコアシート本体（入力 UI・公式シート描画・印刷用 CSS）は
+ * assets/scoresheet/ 以下の HTML/CSS/JS で実装し、WebView では
+ * できないことだけをブリッジで Android 側へ委ねます：
+ * 印刷（PrintBridge）、音声認識（VoiceBridge）、ファイル保存
+ * （SaveBridge）、メンバー表 OCR（OcrBridge）、バックアップ
+ * 読み込み（BackupBridge）、画面のスリープ防止（ScreenBridge）、
+ * シート共有（ShareBridge）。
+ * データは WebView の localStorage に自動保存されます。
+ */
+class MainActivity : Activity() {
+
+    private lateinit var webView: WebView
+    private var voiceBridge: VoiceBridge? = null
+    private var saveBridge: SaveBridge? = null
+    private var ocrBridge: OcrBridge? = null
+    private var backupBridge: BackupBridge? = null
+    private var bgBridge: BgBridge? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        webView = findViewById(R.id.webView)
+        webView.webViewClient = WebViewClient()
+        // JavaScript の confirm()/alert() を Android のダイアログで表示する。
+        // これが無いと WebView では confirm() が常に false を返してしまい、
+        // 確認が必要な操作（クォーター切替時のスコア確認、「新しい試合」、
+        // 記録の削除など）がスマホでは一切できなくなる。
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setPositiveButton("OK") { _, _ -> result?.confirm() }
+                    .setNegativeButton("キャンセル") { _, _ -> result?.cancel() }
+                    .setOnCancelListener { result?.cancel() }
+                    .show()
+                return true
+            }
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setPositiveButton("OK") { _, _ -> result?.confirm() }
+                    .setOnCancelListener { result?.confirm() }
+                    .show()
+                return true
+            }
+        }
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true // localStorage による自動保存
+            builtInZoomControls = true
+            displayZoomControls = false
+            loadWithOverviewMode = true
+            useWideViewPort = true
+        }
+        // JavaScript から印刷フレームワークを呼び出すためのブリッジ
+        webView.addJavascriptInterface(PrintBridge(this, webView), "AndroidPrint")
+        // JavaScript から音声認識を呼び出すためのブリッジ
+        val vb = VoiceBridge(this, webView)
+        voiceBridge = vb
+        webView.addJavascriptInterface(vb, "AndroidVoice")
+        // JavaScript からファイル（画像・PDF）を端末へ保存するためのブリッジ
+        val sb = SaveBridge(this, webView)
+        saveBridge = sb
+        webView.addJavascriptInterface(sb, "AndroidSave")
+        // JavaScript からメンバー表のOCR取り込みを呼び出すためのブリッジ
+        val ob = OcrBridge(this, webView)
+        ocrBridge = ob
+        webView.addJavascriptInterface(ob, "AndroidOcr")
+        // JavaScript からバックアップファイルの読み込みを呼び出すためのブリッジ
+        val bb = BackupBridge(this, webView)
+        backupBridge = bb
+        webView.addJavascriptInterface(bb, "AndroidBackup")
+        // JavaScript から画面のスリープ防止を切り替えるためのブリッジ
+        webView.addJavascriptInterface(ScreenBridge(this), "AndroidScreen")
+        // JavaScript からシート（PDF・画像）を他アプリへ共有するためのブリッジ
+        webView.addJavascriptInterface(ShareBridge(this), "AndroidShare")
+        // JavaScript から背景用の写真を選ぶためのブリッジ
+        val gb = BgBridge(this, webView)
+        bgBridge = gb
+        webView.addJavascriptInterface(gb, "AndroidBg")
+
+        webView.loadUrl("file:///android_asset/scoresheet/index.html")
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SaveBridge.REQUEST_CREATE_DOCUMENT) {
+            saveBridge?.handleCreateDocumentResult(resultCode, data)
+        }
+        if (requestCode == OcrBridge.REQUEST_OCR_CAPTURE) {
+            ocrBridge?.handleCaptureResult(resultCode)
+        }
+        if (requestCode == OcrBridge.REQUEST_OCR_PICK) {
+            ocrBridge?.handlePickResult(resultCode, data)
+        }
+        if (requestCode == BackupBridge.REQUEST_PICK_BACKUP) {
+            backupBridge?.handlePickResult(resultCode, data)
+        }
+        if (requestCode == BgBridge.REQUEST_PICK_BG) {
+            bgBridge?.handlePickResult(resultCode, data)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == VoiceBridge.REQUEST_RECORD_AUDIO) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                voiceBridge?.startListening()
+            } else {
+                // 権限が拒否されたら JS 側へエラーとして伝える
+                voiceBridge?.notifyError(VoiceBridge.ERROR_PERMISSION_DENIED)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        voiceBridge?.release()
+        super.onDestroy()
+    }
+
+    /**
+     * JavaScript 側の window.AndroidPrint.printSheet() から呼ばれ、
+     * WebView の内容（印刷用 CSS で公式シートのみ表示）を
+     * Android 標準の印刷ダイアログ（A4）へ渡します。
+     */
+    class PrintBridge(
+        private val context: Context,
+        private val webView: WebView
+    ) {
+        @JavascriptInterface
+        fun printSheet() {
+            (context as? Activity)?.runOnUiThread {
+                val printManager =
+                    context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+                val adapter = webView.createPrintDocumentAdapter("ミニバス スコアシート")
+                val attributes = PrintAttributes.Builder()
+                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                    .build()
+                printManager.print("ミニバス スコアシート", adapter, attributes)
+            }
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidVoice.startRecognition() から呼ばれ、
+     * Android 標準の音声認識（SpeechRecognizer）で日本語の発話を取得し、
+     * 結果を window.onVoiceResult(text) / window.onVoiceError(code) で返す。
+     * WebView 単体では音声認識が動かないためのネイティブブリッジ。
+     *
+     * 権限要求はプロジェクトに androidx が無いため、framework の
+     * Activity.requestPermissions（API 23+、minSdk 26 なので問題なし）を使う。
+     */
+    class VoiceBridge(
+        private val context: Context,
+        private val webView: WebView
+    ) {
+        companion object {
+            const val REQUEST_RECORD_AUDIO = 1001
+            const val ERROR_PERMISSION_DENIED = -1
+            const val ERROR_RECOGNIZER_UNAVAILABLE = -2
+        }
+
+        private var recognizer: SpeechRecognizer? = null
+
+        @JavascriptInterface
+        fun startRecognition() {
+            val activity = context as? Activity ?: return
+            // SpeechRecognizer の生成・開始と権限要求はメインスレッドで行う
+            activity.runOnUiThread {
+                if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    startListening()
+                } else {
+                    activity.requestPermissions(
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        REQUEST_RECORD_AUDIO
+                    )
+                }
+            }
+        }
+
+        /** 権限が許可された状態で認識を開始する。メインスレッドで呼ぶこと。 */
+        fun startListening() {
+            val activity = context as? Activity ?: return
+            if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
+                notifyError(ERROR_RECOGNIZER_UNAVAILABLE)
+                return
+            }
+            // 認識中にもう一度呼ばれた場合は、前の認識を破棄してやり直す
+            destroyRecognizer()
+            val r = SpeechRecognizer.createSpeechRecognizer(activity)
+            recognizer = r
+            r.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                override fun onError(error: Int) {
+                    notifyError(error)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val texts =
+                        results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val text = texts?.firstOrNull().orEmpty()
+                    if (text.isNotEmpty()) {
+                        notifyResult(text)
+                    } else {
+                        notifyError(SpeechRecognizer.ERROR_NO_MATCH)
+                    }
+                }
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ja-JP")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            try {
+                r.startListening(intent)
+            } catch (e: Exception) {
+                notifyError(ERROR_RECOGNIZER_UNAVAILABLE)
+            }
+        }
+
+        /** Activity 破棄時に認識を止めてリソースを解放する */
+        fun release() {
+            destroyRecognizer()
+        }
+
+        private fun destroyRecognizer() {
+            try {
+                recognizer?.cancel()
+                recognizer?.destroy()
+            } catch (e: Exception) {
+                // 破棄時の例外は無視する
+            }
+            recognizer = null
+        }
+
+        private fun notifyResult(text: String) {
+            val js = "window.onVoiceResult && window.onVoiceResult(" +
+                JSONObject.quote(text) + ")"
+            evalJs(context, webView, js)
+        }
+
+        fun notifyError(code: Int) {
+            val js = "window.onVoiceError && window.onVoiceError(" + code + ")"
+            evalJs(context, webView, js)
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidSave.saveFile(base64, fileName, mimeType) から呼ばれ、
+     * base64 のバイト列を保持して ACTION_CREATE_DOCUMENT（SAF）を起動し、
+     * ユーザーが選んだ保存先へ書き込むためのブリッジ。
+     * WebView には DownloadListener が無いため、画像・PDF の保存はこの経路で行う。
+     * 結果は Toast で知らせ、あわせて window.onSaveResult(true/false) が
+     * JS 側に定義されていればそれも呼ぶ。
+     */
+    class SaveBridge(
+        private val context: Context,
+        private val webView: WebView
+    ) {
+        companion object {
+            // VoiceBridge の REQUEST_RECORD_AUDIO(1001) と衝突しない値
+            const val REQUEST_CREATE_DOCUMENT = 1002
+        }
+
+        private var pendingBytes: ByteArray? = null
+        private var pendingName: String = ""
+
+        @JavascriptInterface
+        fun saveFile(base64Data: String, fileName: String, mimeType: String) {
+            val activity = context as? Activity ?: return
+            val bytes = try {
+                Base64.decode(base64Data, Base64.DEFAULT)
+            } catch (e: IllegalArgumentException) {
+                notifyResult(false, true)
+                return
+            }
+            pendingBytes = bytes
+            pendingName = fileName
+            // startActivityForResult はメインスレッドから呼ぶ
+            activity.runOnUiThread {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mimeType
+                    putExtra(Intent.EXTRA_TITLE, fileName)
+                }
+                try {
+                    activity.startActivityForResult(intent, REQUEST_CREATE_DOCUMENT)
+                } catch (e: Exception) {
+                    pendingBytes = null
+                    notifyResult(false, true)
+                }
+            }
+        }
+
+        /** ACTION_CREATE_DOCUMENT の結果を受け取り、選択された Uri へ書き込む */
+        fun handleCreateDocumentResult(resultCode: Int, data: Intent?) {
+            val bytes = pendingBytes
+            pendingBytes = null
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK) {
+                // ユーザーが保存先の選択をキャンセルした場合は Toast を出さない
+                notifyResult(false, false)
+                return
+            }
+            if (bytes == null || uri == null) {
+                notifyResult(false, true)
+                return
+            }
+            // 書き込みはバックグラウンドスレッドで行う
+            Thread {
+                var ok = false
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                        ok = true
+                    }
+                } catch (e: Exception) {
+                    ok = false
+                }
+                notifyResult(ok, true)
+            }.start()
+        }
+
+        private fun notifyResult(ok: Boolean, showToast: Boolean) {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                if (showToast) {
+                    val msg = if (ok) {
+                        if (pendingName.isNotEmpty()) "保存しました：$pendingName" else "保存しました"
+                    } else {
+                        "保存に失敗しました"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+                val js = "window.onSaveResult && window.onSaveResult(" + ok + ")"
+                webView.evaluateJavascript(js, null)
+            }
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidBackup.pickBackup() から呼ばれ、
+     * バックアップファイル（JSON）をドキュメントUIから選んでテキストとして読み、
+     * window.onBackupFile(text) / window.onBackupError(code) で返すブリッジ。
+     * 書き出しは SaveBridge（ACTION_CREATE_DOCUMENT）で共通化されている。
+     */
+    class BackupBridge(
+        private val context: Context,
+        private val webView: WebView
+    ) {
+        companion object {
+            // 1001=音声権限、1002=保存、1003/1004=OCR と衝突しない値
+            const val REQUEST_PICK_BACKUP = 1005
+            const val ERROR_CANCELLED = 1
+            const val ERROR_OPEN_FAILED = 2
+        }
+
+        /** バックアップファイルをドキュメントUIから選ぶ */
+        @JavascriptInterface
+        fun pickBackup() {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                try {
+                    activity.startActivityForResult(intent, REQUEST_PICK_BACKUP)
+                } catch (e: Exception) {
+                    notifyError(ERROR_OPEN_FAILED)
+                }
+            }
+        }
+
+        /** ファイル選択の結果を受け取り、内容をテキストとして JS へ返す */
+        fun handlePickResult(resultCode: Int, data: Intent?) {
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                notifyError(ERROR_CANCELLED)
+                return
+            }
+            // 読み込みはバックグラウンドスレッドで行う
+            Thread {
+                var text: String? = null
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readBytes()
+                        // バックアップは小さい想定。異常に大きいファイルは弾く
+                        if (bytes.size <= 32 * 1024 * 1024) {
+                            text = String(bytes, Charsets.UTF_8)
+                        }
+                    }
+                } catch (e: Exception) {
+                    text = null
+                }
+                val t = text
+                if (t != null) notifyFile(t) else notifyError(ERROR_OPEN_FAILED)
+            }.start()
+        }
+
+        private fun notifyFile(text: String) {
+            val js = "window.onBackupFile && window.onBackupFile(" +
+                JSONObject.quote(text) + ")"
+            evalJs(context, webView, js)
+        }
+
+        private fun notifyError(code: Int) {
+            val js = "window.onBackupError && window.onBackupError(" + code + ")"
+            evalJs(context, webView, js)
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidBg.pickImage() から呼ばれ、写真を1枚選ばせて、
+     * 背景用に縮小した JPEG を data URL として window.__bgPicked へ返します。
+     * 選んだ写真は端末の外へ出ません（WebView の localStorage に保存されるだけ）。
+     */
+    class BgBridge(
+        private val context: Context,
+        private val webView: WebView
+    ) {
+        companion object {
+            // 1001=音声権限、1002=保存、1003/1004=OCR、1005=バックアップと衝突しない値
+            const val REQUEST_PICK_BG = 1006
+        }
+
+        /** 背景用の写真をドキュメントUIから選ぶ */
+        @JavascriptInterface
+        fun pickImage() {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                try {
+                    activity.startActivityForResult(intent, REQUEST_PICK_BG)
+                } catch (e: Exception) {
+                    // 選べなかった場合は何もしない（背景は現状のまま）
+                }
+            }
+        }
+
+        /** 写真選択の結果を受け取り、縮小して JS へ返す */
+        fun handlePickResult(resultCode: Int, data: Intent?) {
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) return
+            Thread {
+                var dataUrl: String? = null
+                try {
+                    val resolver = context.contentResolver
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    var sample = 1
+                    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                    while (longest / (sample * 2) >= 640) sample *= 2
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                    if (decoded != null) {
+                        var oriented: Bitmap = decoded
+                        // 写真の回転情報（EXIF）を反映する
+                        try {
+                            resolver.openInputStream(uri)?.use { input ->
+                                val exif = ExifInterface(input)
+                                val orientation = exif.getAttributeInt(
+                                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+                                )
+                                val degrees = when (orientation) {
+                                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                                    else -> 0f
+                                }
+                                if (degrees != 0f) {
+                                    val matrix = Matrix().apply { postRotate(degrees) }
+                                    val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                                    if (rotated !== decoded) oriented = rotated
+                                }
+                            }
+                        } catch (e: Exception) {
+                            // 回転できなくてもそのまま続行する
+                        }
+                        val baos = ByteArrayOutputStream()
+                        oriented.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                        dataUrl = "data:image/jpeg;base64," +
+                            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    }
+                } catch (e: Exception) {
+                    dataUrl = null
+                }
+                val url = dataUrl
+                if (url != null) {
+                    val js = "window.__bgPicked && window.__bgPicked(" +
+                        JSONObject.quote(url) + ")"
+                    evalJs(context, webView, js)
+                }
+            }.start()
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidScreen.setKeepScreenOn(true/false) から呼ばれ、
+     * Activity の FLAG_KEEP_SCREEN_ON を切り替える（試合中のスリープ防止）。
+     */
+    class ScreenBridge(private val context: Context) {
+        @JavascriptInterface
+        fun setKeepScreenOn(on: Boolean) {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                if (on) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidShare.shareFile(base64, fileName, mimeType) から呼ばれ、
+     * 受け取ったファイルをキャッシュ領域に置いて FileProvider 経由で
+     * ACTION_SEND の共有シートを開くブリッジ（LINE などへ直接送るため）。
+     * ファイルは共有専用の一時置き場（cacheDir/share）に書き、外部へは
+     * 共有先アプリにだけ一時的な読み取り権限を渡す。
+     */
+    class ShareBridge(private val context: Context) {
+        @JavascriptInterface
+        fun shareFile(base64Data: String, fileName: String, mimeType: String) {
+            val activity = context as? Activity ?: return
+            val bytes = try {
+                Base64.decode(base64Data, Base64.DEFAULT)
+            } catch (e: IllegalArgumentException) {
+                return
+            }
+            // ファイル書き込みはバックグラウンドスレッドで行う
+            Thread {
+                try {
+                    val dir = java.io.File(context.cacheDir, "share")
+                    if (!dir.exists()) dir.mkdirs()
+                    val safeName = fileName.replace(Regex("[/\\\\]"), "_")
+                    val file = java.io.File(dir, safeName)
+                    file.writeBytes(bytes)
+                    val uri = FileProvider.getUriForFile(
+                        context, context.packageName + ".fileprovider", file
+                    )
+                    activity.runOnUiThread {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = mimeType
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        try {
+                            activity.startActivity(Intent.createChooser(intent, "共有"))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "共有できるアプリが見つかりませんでした", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } catch (e: Exception) {
+                    activity.runOnUiThread {
+                        Toast.makeText(context, "共有の準備に失敗しました", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.start()
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidOcr.capture() / pick() から呼ばれ、
+     * メンバー表（紙）を撮影または写真から選んで、ML Kit の日本語テキスト認識
+     * （モデル同梱版）で読み取り、行ごとのテキストと bounding box を
+     * window.onOcrResult(json) / window.onOcrError(code) で返すブリッジ。
+     * 認識は端末内で完結し、画像やテキストを外部へ送信しない。
+     *
+     * 撮影は MediaStore に作った空エントリの Uri を EXTRA_OUTPUT に渡す方式で、
+     * FileProvider も CAMERA 権限も不要（撮影はカメラアプリへ委譲する）。
+     */
+    class OcrBridge(
+        private val context: Context,
+        private val webView: WebView
+    ) {
+        companion object {
+            // 1001=音声権限、1002=保存（SAF）と衝突しない値
+            const val REQUEST_OCR_CAPTURE = 1003
+            const val REQUEST_OCR_PICK = 1004
+            const val ERROR_CANCELLED = 1
+            const val ERROR_OPEN_FAILED = 2
+            const val ERROR_RECOGNITION_FAILED = 3
+            const val ERROR_NO_APP = 4
+        }
+
+        private var pendingCaptureUri: Uri? = null
+
+        /** カメラアプリを起動してメンバー表を撮影する */
+        @JavascriptInterface
+        fun capture() {
+            val activity = context as? Activity ?: return
+            // startActivityForResult と MediaStore への登録はメインスレッドで行う
+            activity.runOnUiThread {
+                val uri = createCaptureUri()
+                if (uri == null) {
+                    notifyError(ERROR_OPEN_FAILED)
+                    return@runOnUiThread
+                }
+                pendingCaptureUri = uri
+                val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                    addFlags(
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                try {
+                    activity.startActivityForResult(intent, REQUEST_OCR_CAPTURE)
+                } catch (e: Exception) {
+                    deletePendingCapture()
+                    notifyError(ERROR_NO_APP)
+                }
+            }
+        }
+
+        /** 写真（画像ファイル）をドキュメントUIから選ぶ */
+        @JavascriptInterface
+        fun pick() {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                try {
+                    activity.startActivityForResult(intent, REQUEST_OCR_PICK)
+                } catch (e: Exception) {
+                    notifyError(ERROR_NO_APP)
+                }
+            }
+        }
+
+        /** 撮影結果を受け取り、撮影された画像を認識する */
+        fun handleCaptureResult(resultCode: Int) {
+            val uri = pendingCaptureUri
+            pendingCaptureUri = null
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                // 空エントリが端末に残らないよう掃除してからキャンセルを伝える
+                if (uri != null) {
+                    try {
+                        context.contentResolver.delete(uri, null, null)
+                    } catch (e: Exception) {
+                        // 掃除に失敗しても無視する
+                    }
+                }
+                notifyError(ERROR_CANCELLED)
+                return
+            }
+            recognize(uri)
+        }
+
+        /** 写真選択の結果を受け取り、選ばれた画像を認識する */
+        fun handlePickResult(resultCode: Int, data: Intent?) {
+            val uri = data?.data
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                notifyError(ERROR_CANCELLED)
+                return
+            }
+            recognize(uri)
+        }
+
+        /** 撮影先として MediaStore に空の画像エントリを作る */
+        private fun createCaptureUri(): Uri? {
+            val values = ContentValues().apply {
+                put(
+                    MediaStore.Images.Media.DISPLAY_NAME,
+                    "member_" + System.currentTimeMillis() + ".jpg"
+                )
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= 29) {
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_PICTURES + "/MinibasScoresheet"
+                    )
+                }
+            }
+            return try {
+                context.contentResolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+                )
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        private fun deletePendingCapture() {
+            val uri = pendingCaptureUri
+            pendingCaptureUri = null
+            if (uri != null) {
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (e: Exception) {
+                    // 掃除に失敗しても無視する
+                }
+            }
+        }
+
+        /** Uri から Bitmap を読み込む（EXIF の向きも反映される ImageDecoder 優先） */
+        private fun loadBitmap(uri: Uri): Bitmap? {
+            return try {
+                if (Build.VERSION.SDK_INT >= 28) {
+                    val source = ImageDecoder.createSource(context.contentResolver, uri)
+                    ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                        // ML Kit が読めるようソフトウェアビットマップにする
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                }
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        /** 大きすぎる画像はメモリ節約のため縮小する */
+        private fun scaleDown(bitmap: Bitmap): Bitmap {
+            val maxSide = 4096
+            val longest = maxOf(bitmap.width, bitmap.height)
+            if (longest <= maxSide) return bitmap
+            val scale = maxSide.toFloat() / longest
+            return Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).toInt(),
+                (bitmap.height * scale).toInt(),
+                true
+            )
+        }
+
+        /** ML Kit（日本語・モデル同梱版）で文字認識し、結果を JS へ返す */
+        private fun recognize(uri: Uri) {
+            // 画像の読み込みはバックグラウンドスレッドで行う
+            Thread {
+                val bitmap = loadBitmap(uri)?.let { scaleDown(it) }
+                if (bitmap == null) {
+                    notifyError(ERROR_OPEN_FAILED)
+                    return@Thread
+                }
+                val image = InputImage.fromBitmap(bitmap, 0)
+                val recognizer = TextRecognition.getClient(
+                    JapaneseTextRecognizerOptions.Builder().build()
+                )
+                recognizer.process(image)
+                    .addOnSuccessListener { visionText ->
+                        recognizer.close()
+                        notifyResult(buildLinesJson(visionText))
+                    }
+                    .addOnFailureListener {
+                        recognizer.close()
+                        notifyError(ERROR_RECOGNITION_FAILED)
+                    }
+            }.start()
+        }
+
+        /** 認識結果を行単位（テキスト＋bounding box）の JSON にする */
+        private fun buildLinesJson(visionText: Text): String {
+            val lines = JSONArray()
+            for (block in visionText.textBlocks) {
+                for (line in block.lines) {
+                    val box = line.boundingBox
+                    val obj = JSONObject()
+                    obj.put("text", line.text)
+                    obj.put("left", box?.left ?: 0)
+                    obj.put("top", box?.top ?: 0)
+                    obj.put("right", box?.right ?: 0)
+                    obj.put("bottom", box?.bottom ?: 0)
+                    lines.put(obj)
+                }
+            }
+            val root = JSONObject()
+            root.put("lines", lines)
+            return root.toString()
+        }
+
+        private fun notifyResult(json: String) {
+            val js = "window.onOcrResult && window.onOcrResult(" +
+                JSONObject.quote(json) + ")"
+            evalJs(context, webView, js)
+        }
+
+        private fun notifyError(code: Int) {
+            val js = "window.onOcrError && window.onOcrError(" + code + ")"
+            evalJs(context, webView, js)
+        }
+    }
+}
+
+/**
+ * 各ブリッジから JS へ結果を返すための共通処理。
+ * evaluateJavascript は UI スレッドで呼ぶ必要があるため、ここに集約する。
+ */
+private fun evalJs(context: Context, webView: WebView, js: String) {
+    (context as? Activity)?.runOnUiThread {
+        webView.evaluateJavascript(js, null)
+    }
+}
