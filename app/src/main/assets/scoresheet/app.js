@@ -42,14 +42,14 @@ function defaultState() {
     events: [],        // {team, idx, no, pts, q} 得点イベント（時系列）
     fouls: [],         // {team, who: 選手index | 'coach' | 'acoach', type, q}
     participation: { A: {}, B: {} }, // idx -> { q: 's'(先発/) | 'i'(途中\) }
-    timeouts: { A: {}, B: {} },      // q -> [1,...]（印のみ。前半2・後半3・延長3まで）
+    timeouts: { A: {}, B: {} },      // q -> [経過分,...]（前半2・後半3・延長3まで）
     toSeq: { A: {}, B: {} },         // timeouts と同じ形で、入力順(seq)を並行保持
     seqNext: 1,                      // 次に割り当てる入力順(seq)
     history: []
   };
 }
 /* タイムアウトは前半（Q1・Q2）で2回まで、後半（Q3・Q4）で3回まで、
-   延長は3枠まで（様式のボックス配置どおり）。値はダミーの 1（印のみ）。
+   延長は3枠まで（様式のボックス配置どおり）。値は「経過時間（分）」。
    あわせて旧データの選手配列を18人にそろえる。 */
 function timeoutPool(q) {
   if (q === '1' || q === '2') return 'H1';
@@ -73,7 +73,10 @@ function normalizeTimeouts(s) {
     if (!s.timeouts[t]) s.timeouts[t] = {};
     Object.keys(s.timeouts[t]).forEach(function (q) {
       var arr = s.timeouts[t][q];
-      if (Array.isArray(arr)) s.timeouts[t][q] = arr.map(function () { return 1; });
+      if (Array.isArray(arr)) s.timeouts[t][q] = arr.map(function (v) {
+        var n = Number(v);
+        return (isFinite(n) && n >= 1 && n <= 10) ? Math.floor(n) : 1;
+      });
     });
     var team = s.teams && s.teams[t];
     if (team && Array.isArray(team.players)) {
@@ -457,7 +460,7 @@ function renderRecord() {
     var chips = '';
     poolQs.forEach(function (pq) {
       ((S.timeouts[t] || {})[pq] || []).forEach(function (m, i) {
-        chips += '<span class="chip">' + qLabel(pq) + '<b data-act="delto" data-team="' + t + '" data-q="' + pq + '" data-i="' + i + '">×</b></span>';
+        chips += '<span class="chip">' + qLabel(pq) + ' ' + m + '分<b data-act="delto" data-team="' + t + '" data-q="' + pq + '" data-i="' + i + '">×</b></span>';
       });
     });
     var toFull = timeoutPoolCount(t, q) >= TIMEOUT_POOL_MAX[pool];
@@ -522,7 +525,7 @@ function addScore(team, idx, pts) {
   S.events.push({ team: team, idx: idx, no: S.teams[team].players[idx].no, pts: pts, q: S.quarter, seq: nextSeq() });
   // 得点した選手は出場扱い（Player in の印）
   var part = S.participation[team][idx] || (S.participation[team][idx] = {});
-  if (!part['in']) part['in'] = 'i';
+  if (!part['in']) part['in'] = S.quarter;
   save(); renderRecord(); renderSheet();
   return true;
 }
@@ -532,7 +535,7 @@ function addFoul(team, who, type) {
   S.fouls.push({ team: team, who: who, type: type, q: S.quarter, seq: nextSeq() });
   if (typeof who === 'number') {
     var part = S.participation[team][who] || (S.participation[team][who] = {});
-    if (!part['in']) part['in'] = 'i';
+    if (!part['in']) part['in'] = S.quarter;
   }
   save(); renderRecord(); renderSheet();
   return true;
@@ -550,13 +553,13 @@ document.getElementById('recordPanels').addEventListener('click', function (e) {
     if (!curMark && !confirmOutPlayer(t, i2)) return;
     snapshot();
     var pr = S.participation[t][i2] || (S.participation[t][i2] = {});
-    if (pr['in']) delete pr['in']; else pr['in'] = 'i';
+    if (pr['in']) delete pr['in']; else pr['in'] = S.quarter;
     save(); renderRecord(); renderSheet();
   } else if (act === 'foul') {
     foulTarget = { team: t, who: b.dataset.who !== undefined ? b.dataset.who : Number(b.dataset.idx) };
     openFoulModal();
   } else if (act === 'to') {
-    addTimeout(t);
+    openToModal(t);
   } else if (act === 'delto') {
     var dq = b.dataset.q || q;
     snapshot();
@@ -597,16 +600,18 @@ document.getElementById('foulCancel').addEventListener('click', function () {
 });
 
 /* ---------- タイムアウト ----------
-   公式の様式どおり、前半（Q1・Q2）で2回、後半（Q3・Q4）で3回、
-   延長で3枠まで。経過分の記入欄は様式に無いので、印だけを記録する。 */
+   JBA TOマニュアルどおり、各Q・OTの「経過時間（分単位）」を枠に記録する。
+   前半（Q1・Q2）で2回、後半（Q3・Q4）で3回、延長で3枠まで。 */
 function timeoutTaken(team, q) {
   return timeoutPoolCount(team, q) >= TIMEOUT_POOL_MAX[timeoutPool(q)];
 }
-function addTimeout(team) {
+function addTimeout(team, minute) {
   if (timeoutTaken(team, S.quarter)) return false;
+  var min = Number(minute);
+  if (!isFinite(min) || min < 1) min = 1;
   snapshot();
   var arr = S.timeouts[team][S.quarter] || (S.timeouts[team][S.quarter] = []);
-  arr.push(1);
+  arr.push(Math.floor(min));
   if (!S.toSeq) S.toSeq = { A: {}, B: {} };
   if (!S.toSeq[team]) S.toSeq[team] = {};
   var sarr = S.toSeq[team][S.quarter] || (S.toSeq[team][S.quarter] = []);
@@ -614,6 +619,33 @@ function addTimeout(team) {
   save(); renderRecord(); renderSheet();
   return true;
 }
+/* タイムアウトの経過分ピッカー */
+var toTarget = null;
+function openToModal(team) {
+  if (timeoutTaken(team, S.quarter)) return;
+  toTarget = team;
+  document.getElementById('toModalTitle').textContent =
+    'タイムアウト（チーム' + team + '）の経過分';
+  var maxMin = S.quarter === 'OT' ? 5 : 10;
+  var html = '';
+  for (var mm = 1; mm <= maxMin; mm++) {
+    html += '<button type="button" data-min="' + mm + '">' + mm + '分</button>';
+  }
+  document.getElementById('toMinutes').innerHTML = html;
+  document.getElementById('toModal').classList.remove('hidden');
+}
+function closeToModal() {
+  toTarget = null;
+  document.getElementById('toModal').classList.add('hidden');
+}
+document.getElementById('toMinutes').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-min]');
+  if (!b || !toTarget) return;
+  var team = toTarget;
+  closeToModal();
+  addTimeout(team, Number(b.dataset.min));
+});
+document.getElementById('toCancel').addEventListener('click', closeToModal);
 
 /* ---------- 記録の修正 ----------
    得点・ファウル・タイムアウトを入力順（seq）に1つの一覧で表示し、
@@ -678,7 +710,8 @@ function fixItemText(it) {
       : (f.who === 'coach' ? 'コーチ' : 'Aコーチ');
     return teamLabel(f.team) + ' ' + who + ' ファウル ' + f.type;
   }
-  return teamLabel(it.team) + ' タイムアウト';
+  var tmin = ((S.timeouts[it.team] || {})[it.q] || [])[it.ai];
+  return teamLabel(it.team) + ' タイムアウト' + (typeof tmin === 'number' ? ' ' + tmin + '分' : '');
 }
 /* 得点・ファウル・タイムアウトを横断した統合リスト（入力順） */
 function fixItems() {
@@ -790,8 +823,13 @@ function openEdit(it) {
       '<label class="flabel">ファウルの種別<select id="efType"></select></label>' +
       '<label class="flabel">クォーター<select id="efQ">' + quarterOptions(f.q) + '</select></label>';
   } else {
+    var curMin = ((S.timeouts[it.team] || {})[it.q] || [])[it.ai];
+    var minOpts = '';
+    for (var mi = 1; mi <= 10; mi++) {
+      minOpts += '<option value="' + mi + '"' + (curMin === mi ? ' selected' : '') + '>' + mi + '分</option>';
+    }
     fields =
-      '<p class="hint">タイムアウトのクォーターを変更できます。</p>' +
+      '<label class="flabel">経過分<select id="efMin">' + minOpts + '</select></label>' +
       '<label class="flabel">クォーター<select id="efQ">' + quarterOptions(it.q) + '</select></label>';
   }
   document.getElementById('editFields').innerHTML = fields;
@@ -831,7 +869,11 @@ document.getElementById('editSave').addEventListener('click', function () {
     f.q = document.getElementById('efQ').value;
   } else {
     var nq = document.getElementById('efQ').value;
-    if (nq !== t.q) {
+    var nmin = Number(document.getElementById('efMin').value);
+    if (nq === t.q) {
+      snapshot();
+      S.timeouts[t.team][t.q][t.ai] = nmin;
+    } else {
       /* 移動先の区分（前半／後半／延長）に空きがあるか確認する */
       var poolN = timeoutPool(nq);
       var cntN = 0;
@@ -847,7 +889,7 @@ document.getElementById('editSave').addEventListener('click', function () {
       S.timeouts[t.team][t.q].splice(t.ai, 1);
       if (S.toSeq[t.team][t.q]) S.toSeq[t.team][t.q].splice(t.ai, 1);
       var arr = S.timeouts[t.team][nq] || (S.timeouts[t.team][nq] = []);
-      arr.push(1);
+      arr.push(nmin);
       var sarr = S.toSeq[t.team][nq] || (S.toSeq[t.team][nq] = []);
       sarr.push(typeof seq === 'number' ? seq : nextSeq());
     }
@@ -1036,6 +1078,29 @@ function drawSheetCanvas() {
     var team = teams[tt];
     var pfouls = foulsByWho(tt);
     var part = S.participation[tt] || {};
+    /* 先発5人（Player in の×を赤○で囲む対象）：第1Qから出場し、
+       第1Qの最初の得点イベント順に早い5人 */
+    var starterSet = {};
+    (function () {
+      var cand = [];
+      Object.keys(part).forEach(function (k) {
+        var mk = part[k] && part[k]['in'];
+        if (mk && (mk === '1' || mk === 'i')) cand.push(Number(k));
+      });
+      function firstQ1Seq(idx) {
+        var best = Infinity;
+        events.forEach(function (e) {
+          if (e.team === tt && e.idx === idx && qKey(e.q) === '1' &&
+              typeof e.seq === 'number' && e.seq < best) best = e.seq;
+        });
+        return best;
+      }
+      cand.sort(function (a2, b2) {
+        var d = firstQ1Seq(a2) - firstQ1Seq(b2);
+        return d !== 0 ? d : a2 - b2;
+      });
+      cand.slice(0, 5).forEach(function (idx) { starterSet[idx] = true; });
+    })();
     team.players.forEach(function (p, idx) {
       var top = rowTop0[tt] + idx * ROW_H;
       var cy = top + ROW_H / 2;
@@ -1046,10 +1111,16 @@ function drawSheetCanvas() {
       if (p.no) {
         textC(ctx, 885, cy, p.no, 46, COL_BLACK, true);
       }
-      /* Player in：出場した選手の欄に斜線（＼） */
+      /* Player in：出場したQの色で×印。先発は赤○で囲む（JBA TOマニュアル） */
       var marks = part[idx] || part[String(idx)] || {};
       if (marks['in']) {
-        drawLine(ctx, 949, top + 11, 1027, top + ROW_H - 11, COL_BLACK, 7);
+        var inQ = marks['in'];
+        var inCol = (inQ === 'i') ? COL_BLACK : qColorCanvas(inQ);
+        drawLine(ctx, 954, top + 13, 1022, top + ROW_H - 13, inCol, 6);
+        drawLine(ctx, 954, top + ROW_H - 13, 1022, top + 13, inCol, 6);
+        if (starterSet[idx]) {
+          ellipseOutline(ctx, 988, cy, 47, 30, COL_RED, 5);
+        }
       }
       var flist = (pfouls[idx] || []).slice(0, 5);
       flist.forEach(function (f, j) {
@@ -1071,7 +1142,7 @@ function drawSheetCanvas() {
     });
   });
 
-  /* ---------- タイムアウト（区分ごとに、取った順に枠へ斜線） ---------- */
+  /* ---------- タイムアウト（区分ごとに、取った順に枠へ経過分を記入） ---------- */
   ['A', 'B'].forEach(function (tt) {
     ['H1', 'H2', 'OT'].forEach(function (pool) {
       var entries = [];
@@ -1079,14 +1150,14 @@ function drawSheetCanvas() {
         if (timeoutPool(qq) !== pool) return;
         (S.timeouts[tt][qq] || []).forEach(function (m, i2) {
           var sq = (S.toSeq && S.toSeq[tt] && S.toSeq[tt][qq]) ? S.toSeq[tt][qq][i2] : null;
-          entries.push({ seq: typeof sq === 'number' ? sq : 0 });
+          entries.push({ seq: typeof sq === 'number' ? sq : 0, minute: m, q: qq });
         });
       });
       entries.sort(function (a, b) { return a.seq - b.seq; });
       var maxBoxes = pool === 'H1' ? 2 : 3;
       entries.slice(0, maxBoxes).forEach(function (en, k) {
         var cx = toColCX[k], cy = toRowCY[tt][pool];
-        drawLine(ctx, cx - 21, cy - 21, cx + 21, cy + 21, COL_BLACK, 6);
+        textC(ctx, cx, cy, String(en.minute), 38, qColorCanvas(en.q), true);
       });
     });
   });
@@ -1177,6 +1248,11 @@ function drawSheetCanvas() {
     textC(ctx, 2395, 3725, String(qpts['A|5'] || 0), 46, COL_BLUE, true);
     textC(ctx, 2835, 3725, String(qpts['B|5'] || 0), 46, COL_BLUE, true);
   }
+  /* 延長を行わなかったときは、OTのスコア欄に斜線を引く（JBA TOマニュアル） */
+  if (game.finished && !events.some(function (e) { return qKey(e.q) === '5'; })) {
+    drawLine(ctx, 2330, 3758, 2460, 3692, COL_BLACK, 5);
+    drawLine(ctx, 2770, 3758, 2900, 3692, COL_BLACK, 5);
+  }
   if (totals.A > 0 || totals.B > 0 || game.finished) {
     textC(ctx, 2626, 3858, String(totals.A), 110, COL_BLACK, true);
     textC(ctx, 3036, 3858, String(totals.B), 110, COL_BLACK, true);
@@ -1198,10 +1274,13 @@ function drawSheetCanvas() {
       var rosterSize = team.players.length;
       var nReg = lastRegisteredCount(team.players);
       var pfoulsC = foulsByWho(tt);
-      /* 1. 名簿の締め：最終登録選手行の直下に太い横線（表の全幅） */
+      /* 1. 名簿の締め：未登録の先頭行に横線（ライセンス〜Player in）を引き、
+         そこからファウル欄の右下まで斜線で区切る（JBA TOマニュアル／FIBA様式） */
       if (nReg > 0 && nReg < rosterSize) {
-        var yReg = rowTop0[tt] + nReg * ROW_H;
-        drawLine(ctx, 40, yReg, 1551, yReg, COL_BLACK, 7);
+        var uy0 = rowTop0[tt] + nReg * ROW_H;
+        var ucy = uy0 + ROW_H / 2;
+        drawLine(ctx, 131, ucy, 1035, ucy, COL_BLACK, 5);
+        drawLine(ctx, 1039, ucy, 1547, rowTop0[tt] + rosterSize * ROW_H - 4, COL_BLACK, 5);
       }
       /* 2. 選手ファウル欄：記録済みファウルの次のセルから右端まで横線 */
       for (var ii = 0; ii < nReg; ii++) {
@@ -1210,12 +1289,6 @@ function drawSheetCanvas() {
           var cyF = rowTop0[tt] + ii * ROW_H + ROW_H / 2;
           drawLine(ctx, foulX[cntF] + 4, cyF, 1547, cyF, COL_BLACK, 5);
         }
-      }
-      /* 3. 未登録行のファウル欄：全体に斜線1本（左上→右下） */
-      if (nReg > 0 && nReg < rosterSize) {
-        var uy0 = rowTop0[tt] + nReg * ROW_H;
-        var uy1 = rowTop0[tt] + rosterSize * ROW_H;
-        drawLine(ctx, foulX[0] + 4, uy0 + 4, foulX[5] - 4, uy1 - 4, COL_BLACK, 5);
       }
       /* 4. コーチ・Aコーチ行のファウルセル：次のセルから右端まで横線 */
       [[coachTop[tt], 'coach'], [acoachTop[tt], 'acoach']].forEach(function (ctC) {
@@ -1234,7 +1307,7 @@ function drawSheetCanvas() {
           drawLine(ctx, cxT - 20, cyT + 9, cxT + 20, cyT + 9, COL_BLACK, 4);
         }
       });
-      /* 6. チームファウル：使わなかった数字の枠に縦線2本（そのQの色） */
+      /* 6. チームファウル：使わなかった数字の枠に横線2本（濃色） */
       var tfCounts = {};
       S.fouls.forEach(function (f) {
         if (f.team === tt && f.who !== 'coach' && f.who !== 'acoach') {
@@ -1247,9 +1320,8 @@ function drawSheetCanvas() {
         var usedN = Math.min(tfCounts[qq] || 0, 4);
         for (var k3 = usedN; k3 < 4; k3++) {
           var cxF = org[0] + tfBoxOff[k3];
-          var colF = qColorCanvas(qq);
-          drawLine(ctx, cxF - 8, org[1] + 8, cxF - 8, org[1] + 55, colF, 4);
-          drawLine(ctx, cxF + 8, org[1] + 8, cxF + 8, org[1] + 55, colF, 4);
+          drawLine(ctx, cxF - 26, org[1] + 21, cxF + 26, org[1] + 21, COL_BLACK, 4);
+          drawLine(ctx, cxF - 26, org[1] + 42, cxF + 26, org[1] + 42, COL_BLACK, 4);
         }
       });
     });
@@ -1277,29 +1349,38 @@ function drawSheetCanvas() {
      第2Qの終わりにだけ、使用した枠と未使用の枠の間に濃色（黒）で
      太線を引く。第3Q以降（または試合終了時）に表示する。 */
   var pastHalf = game.finished || ['3', '4', '5'].indexOf(qKey(S.quarter)) !== -1;
-  if (pastHalf) {
+  if (pastHalf || game.finished) {
     ['A', 'B'].forEach(function (tt) {
       var team = teams[tt];
       var nRegT = lastRegisteredCount(team.players);
       var pfoulsT = foulsByWho(tt);
-      function thickMark(fl, top, bounds) {
+      /* 使用した枠と未使用の枠の間に濃色の太線を引く：
+         第2Q終了時は前半最後のファウルの後、試合終了時は最後のファウルの後 */
+      function thickAfter(fl, top, bounds, mode) {
         if (!fl || !fl.length) return;
-        var lastHalf = -1;
+        var last = -1;
         fl.forEach(function (f, j) {
           var kk = qKey(f.q);
-          if (kk === '1' || kk === '2') lastHalf = j;
+          if (mode === 'ALL' || kk === '1' || kk === '2') last = j;
         });
-        if (lastHalf < 0) return;
-        var bx = bounds[lastHalf + 1];
+        if (last < 0) return;
+        var bx = bounds[last + 1];
         if (bx === undefined) return;
         drawLine(ctx, bx, top + 2, bx, top + ROW_H - 2, COL_BLACK, 9);
-        drawLine(ctx, bounds[0], top + ROW_H - 2, bx, top + ROW_H - 2, COL_BLACK, 9);
       }
       for (var iiT = 0; iiT < nRegT; iiT++) {
-        thickMark(pfoulsT[iiT], rowTop0[tt] + iiT * ROW_H, foulX);
+        var topT = rowTop0[tt] + iiT * ROW_H;
+        if (pastHalf) thickAfter(pfoulsT[iiT], topT, foulX, 'H1');
+        if (game.finished) thickAfter(pfoulsT[iiT], topT, foulX, 'ALL');
       }
-      thickMark(pfoulsT.coach, coachTop[tt], coachFoulX);
-      thickMark(pfoulsT.acoach, acoachTop[tt], coachFoulX);
+      if (pastHalf) {
+        thickAfter(pfoulsT.coach, coachTop[tt], coachFoulX, 'H1');
+        thickAfter(pfoulsT.acoach, acoachTop[tt], coachFoulX, 'H1');
+      }
+      if (game.finished) {
+        thickAfter(pfoulsT.coach, coachTop[tt], coachFoulX, 'ALL');
+        thickAfter(pfoulsT.acoach, acoachTop[tt], coachFoulX, 'ALL');
+      }
     });
   }
 
@@ -2255,16 +2336,23 @@ function handleVoiceCommand(rawText) {
     voiceStatus(heard + '対象チームをチーム' + nt + '（' + teamLabel(nt) + '）に切り替えました');
     return;
   }
-  /* タイムアウト：そのまま記録する（前半2回・後半3回・延長3枠まで） */
+  /* タイムアウト：「タイムアウト 6分」で経過分まで記録する。
+     分が無い場合は経過分ピッカーを開く（前半2回・後半3回・延長3枠まで） */
   if (s.indexOf('タイムアウト') !== -1) {
     if (timeoutTaken(voiceTeam, S.quarter)) {
       voiceStatus(heard + 'チーム' + voiceTeam + 'は、この区分のタイムアウトを使い切っています');
       return;
     }
-    if (addTimeout(voiceTeam)) {
-      voiceStatus(heard + 'チーム' + voiceTeam + 'のタイムアウトを記録しました');
+    var tomin = s.match(/(\d+)分/);
+    if (tomin) {
+      if (addTimeout(voiceTeam, Number(tomin[1]))) {
+        voiceStatus(heard + 'チーム' + voiceTeam + 'のタイムアウト（' + tomin[1] + '分）を記録しました');
+      } else {
+        voiceStatus(heard + '記録しませんでした');
+      }
     } else {
-      voiceStatus(heard + '記録しませんでした');
+      openToModal(voiceTeam);
+      voiceStatus(heard + 'チーム' + voiceTeam + 'のタイムアウトです。経過分を選んでください');
     }
     return;
   }
