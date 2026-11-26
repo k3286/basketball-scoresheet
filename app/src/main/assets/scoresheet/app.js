@@ -973,7 +973,7 @@ function drawSheetCanvas() {
   var coachTop = { A: 1931, B: 3637 };
   var acoachTop = { A: 1997, B: 3703 };
   var licCX = [152, 202, 252];
-  var coachLicCX = [318, 390, 452];
+  var coachLicCX = [402, 452, 502];
   var foulX = [1039, 1141.5, 1244, 1346, 1449, 1551];
   var foulCX = [1090, 1193, 1295, 1398, 1500];
   var coachFoulX = [1244, 1346, 1449, 1551];
@@ -1062,7 +1062,7 @@ function drawSheetCanvas() {
       var cy2 = ct[1] + ROW_H / 2;
       drawLicense(ctx, person.license, coachLicCX, cy2);
       if (person.name) {
-        textL(ctx, 500, cy2, person.name, fitSize(ctx, person.name, 40, 720, false), COL_BLACK);
+        textL(ctx, 545, cy2, person.name, fitSize(ctx, person.name, 40, 680, false), COL_BLACK);
       }
       var cflist = (pfouls[ct[2]] || []).slice(0, 3);
       cflist.forEach(function (f, j) {
