@@ -1241,17 +1241,17 @@ function drawSheetCanvas() {
     if (!has) return;
     var a = qpts['A|' + qq] || 0;
     var b = qpts['B|' + qq] || 0;
-    textC(ctx, 2395, qLineY[qq] - 30, String(a), 46, qColorCanvas(qq), true);
-    textC(ctx, 2835, qLineY[qq] - 30, String(b), 46, qColorCanvas(qq), true);
+    textC(ctx, 2626, qLineY[qq] - 30, String(a), 46, qColorCanvas(qq), true);
+    textC(ctx, 3036, qLineY[qq] - 30, String(b), 46, qColorCanvas(qq), true);
   });
   if (events.some(function (e) { return qKey(e.q) === '5'; })) {
-    textC(ctx, 2395, 3725, String(qpts['A|5'] || 0), 46, COL_BLUE, true);
-    textC(ctx, 2835, 3725, String(qpts['B|5'] || 0), 46, COL_BLUE, true);
+    textC(ctx, 2626, 3700, String(qpts['A|5'] || 0), 46, COL_BLUE, true);
+    textC(ctx, 3036, 3700, String(qpts['B|5'] || 0), 46, COL_BLUE, true);
   }
   /* 延長を行わなかったときは、OTのスコア欄に斜線を引く（JBA TOマニュアル） */
   if (game.finished && !events.some(function (e) { return qKey(e.q) === '5'; })) {
-    drawLine(ctx, 2330, 3758, 2460, 3692, COL_BLACK, 5);
-    drawLine(ctx, 2770, 3758, 2900, 3692, COL_BLACK, 5);
+    drawLine(ctx, 2505, 3732, 2747, 3668, COL_BLACK, 5);
+    drawLine(ctx, 2915, 3732, 3157, 3668, COL_BLACK, 5);
   }
   if (totals.A > 0 || totals.B > 0 || game.finished) {
     textC(ctx, 2626, 3858, String(totals.A), 110, COL_BLACK, true);
