@@ -937,7 +937,7 @@ var formImg = null, formImgLoaded = false;
     formImg = new Image();
     formImg.onload = function () { formImgLoaded = true; drawSheetCanvas(); };
     formImg.onerror = function () { formImgLoaded = false; drawSheetCanvas(); };
-    formImg.src = 'data:image/jpeg;base64,' + window.FORM_IMAGE_B64;
+    formImg.src = 'data:image/png;base64,' + window.FORM_IMAGE_B64;
   }
 })();
 
