@@ -60,7 +60,7 @@
   </svg>
   <img class="cover-art art-tiger" src="cover_tiger.svg" alt="">
   <div class="binder-main">
-    <div class="binder-title">ミニバス<br>スコアシート</div>
+    <div class="binder-title">バスケ<br>スコアシート</div>
     <div class="binder-version">バージョン 1.0</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
@@ -95,7 +95,7 @@
   <section id="tab-info" class="tabpage active">
     <h2>試合情報</h2>
     <div class="form-grid">
-      <label>大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）第○回 ミニバスケットボール大会"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）第○回 バスケットボール大会"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
       <label>日付 <input type="date" id="gDate"></label>
       <label>開始時間 <input type="time" id="gTime"></label>
       <label>会場 <span class="input-row"><input type="text" id="gVenue"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
@@ -121,7 +121,7 @@
     </div>
     <div id="practiceSection">
       <h2>れんしゅうモード</h2>
-      <p class="hint">架空の試合（さくらミニバス対ひまわりミニバス）で、得点やファウルの入力を練習できます。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。</p>
+      <p class="hint">架空の試合（さくらバスケ対ひまわりバスケ）で、得点やファウルの入力を練習できます。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。</p>
       <button id="btnPractice" type="button" class="practice-open">🎓 れんしゅうモードで開く</button>
     </div>
     <h2>過去の試合</h2>
@@ -166,7 +166,7 @@
 
   <!-- ===== 選手登録 ===== -->
   <section id="tab-roster" class="tabpage">
-    <p class="hint">選手を登録したら、「記録」タブでクォーターごとに先発の5人を選びます（記録タブでクォーターを切り替えると、そのQの出場が未設定の場合は選択画面が自動で開きます）。</p>
+    <p class="hint">選手を登録したら、「記録」タブで得点やファウルを入力します。出場した選手は「出場」ボタンで印を付けます（得点・ファウルを記録した選手は自動で出場扱いになります）。</p>
     <div id="rosterEditors"></div>
   </section>
 
@@ -193,11 +193,7 @@
       </div>
     </div>
     <div class="tf-bar" id="tfBar"></div>
-    <div class="lineup-bar">
-      <button id="btnLineup" type="button">🏀 出場メンバーを選ぶ</button>
-      <span class="hint">現在のクォーターの先発5人を選ぶ画面を開きます（選び直しもできます）。</span>
-    </div>
-    <p class="hint">出場ボタンはタップで切り替わります（未出場 → ／先発 → ＼途中出場）。得点した選手は自動で出場扱いになります。</p>
+    <p class="hint">「出場」ボタンはタップで付け外しできます（公式シートの Player in の印）。得点・ファウルを記録した選手は自動で出場扱いになります。</p>
     <div class="rec-switch" id="recSwitch">
       <button type="button" id="recTeamA" class="rec-team active"></button>
       <button type="button" id="recTeamB" class="rec-team"></button>
@@ -205,7 +201,7 @@
     <div id="recordPanels"></div>
     <div id="recordSheetSide">
       <h3 class="side-title">公式シート（入力に合わせて自動で反映）</h3>
-      <canvas id="sheetPreview" width="2481" height="3509"></canvas>
+      <canvas id="sheetPreview" width="3319" height="4291"></canvas>
     </div>
   </section>
 
@@ -226,7 +222,7 @@
       <button id="btnZoomFit" type="button">全体を表示</button>
     </div>
     <div class="sheet-scroll">
-      <canvas id="sheetCanvas" width="2481" height="3509"></canvas>
+      <canvas id="sheetCanvas" width="3319" height="4291"></canvas>
     </div>
     <div class="sheet-actions sheet-actions-bottom noprint">
       <span class="sa-group">
@@ -273,16 +269,6 @@
     <div id="foulTypeBtns" class="foul-types"></div>
     <p id="foulDesc" class="foul-desc"></p>
     <button id="foulCancel" type="button" class="cancel">キャンセル</button>
-  </div>
-</div>
-
-<!-- タイムアウト経過分ピッカー -->
-<div id="toModal" class="modal hidden">
-  <div class="modal-box">
-    <h3 id="toModalTitle">タイムアウト</h3>
-    <div id="toMinuteBtns" class="minute-types"></div>
-    <p class="foul-desc">経過分は、クォーターの長さから残り時間の「分」を引いた数字です（6分クォーターで残り2分35秒なら「4分」）。</p>
-    <button id="toCancel" type="button" class="cancel">キャンセル</button>
   </div>
 </div>
 
@@ -340,7 +326,6 @@
     <div id="ocrDone" class="hidden">
       <p id="ocrDoneMsg" class="edit-desc"></p>
       <div class="modal-row">
-        <button id="ocrGoLineup" type="button">続けてQ1の出場メンバーを選ぶ</button>
         <button id="ocrDoneClose" type="button" class="cancel">閉じる</button>
       </div>
     </div>
@@ -348,34 +333,12 @@
 </div>
 
 <!-- Q開始時：出場メンバー（先発5人）選択 -->
-<div id="lineupModal" class="modal hidden">
-  <div class="modal-box lineup-box">
-    <h3 id="lineupTitle">出場メンバーを選ぶ</h3>
-    <div class="voice-team lineup-team">
-      <span>チーム：</span>
-      <button type="button" id="lineupTeamA" class="vt">チームA</button>
-      <button type="button" id="lineupTeamB" class="vt">チームB</button>
-      <span id="lineupTeamName"></span>
-    </div>
-    <p id="lineupInfo" class="hint"></p>
-    <div id="lineupPlayers" class="lineup-players"></div>
-    <button id="lineupSame" type="button" class="lineup-same">前のQと同じメンバーにする</button>
-    <p id="lineupCount" class="lineup-count"></p>
-    <div class="modal-row">
-      <button id="lineupOk" type="button">確定する</button>
-      <button id="lineupCancel" type="button" class="cancel">キャンセル</button>
-    </div>
-  </div>
-</div>
-
 <script src="form_b64_0.js"></script>
 <script src="form_b64_1.js"></script>
 <script src="form_b64_2.js"></script>
 <script src="form_b64_3.js"></script>
 <script src="form_b64_4.js"></script>
 <script src="form_b64_5.js"></script>
-<script src="form_b64_6.js"></script>
-<script src="form_b64_7.js"></script>
 <script src="form_image.js"></script>
 <script src="app.js"></script>
 </body>

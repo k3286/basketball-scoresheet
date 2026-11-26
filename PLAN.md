@@ -28,3 +28,10 @@
 2. パッケージ名・アプリ名の変更（jp.k3286.basketballscoresheet を予定）
 3. ルール差し替え（選手数・タイムアウト・出場・警告類の削除/変更）
 4. テスト・ビルド・実機確認
+
+## 進捗
+- 2026-11-27 v1（versionCode 1 / versionName 1.0）ビルド完了・検証済み。APK：プロジェクト直下 `basketball-scoresheet-v1.apk`。検証：パッケージ jp.k3286.basketballscoresheet、minSdk 26 / target 34、resources.arsc は Stored、libmlkit 4 本、署名証明書はミニバス版と同一（debug.keystore）。機能テスト（選手18人・3pt既定ON・タイムアウト プール制限 前半2/後半3・出場自動マーク・チームファウル計算）とランニングスコアのピクセル検証は全て PASS。シート描画はサンプル試合（58–47）で目視確認済み。
+- アイコン（2026-11-27、河野さんの指示）：ミニバス版アイコンのスコアシート部分だけを白黒反転（黒いシートに白線）し、ボールと紺背景（#1A1C53）はそのまま。生成方法：色の広がりが小さく明るいピクセルだけを反転。PNG はバイナリのため GitHub へは push できない（リポジトリ側のアイコンはミニバス版のまま。local.properties と .github/workflows と同じくローカルのみ）。
+- GitHub リポジトリに旧ミニバス様式の form_b64_6.js / form_b64_7.js が残っている（スキャフォールド push 時に入ったもの）。index.html からは参照されていないので動作に影響なし。push-files では削除できないため残置。
+- ビルド環境メモ：apkbuild の libs_extracted/ が消えていたため、maven/ の AAR から classes.jar を再抽出して復旧済み（2026-11-27）。
+- 未確認：実機での動作（河野さんが後で確認）。様式利用の可否は JBA 回答待ち（ミニバス様式の問い合わせと同論点）。
