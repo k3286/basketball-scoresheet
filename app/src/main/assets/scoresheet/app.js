@@ -1032,7 +1032,7 @@ function drawSheetCanvas() {
     B: { H1: 2237, H2: 2304.5, OT: 2372 }
   };
   var RUN_TOP = 489, RUN_PITCH = 65.5, RUN_BOT = 3109;
-  function runGX(g) { return 1551 + g * 409.75; }
+  function runGX(g) { return 1653 + g * 410; }
 
   /* ---------- ヘッダー ---------- */
   if (game.tournament) {
@@ -1345,9 +1345,9 @@ function drawSheetCanvas() {
     });
   }
 
-  /* ---------- ファウルの太線（JBA公式記入例の決まり） ----------
-     第2Qの終わりにだけ、使用した枠と未使用の枠の間に濃色（黒）で
-     太線を引く。第3Q以降（または試合終了時）に表示する。 */
+  /* ---------- ファウルの太線（JBA TOマニュアル） ----------
+     第2Q終了時（前半最後のファウルの後）と試合終了時（最後のファウルの後）に、
+     使用した枠と未使用の枠の間へ濃色（黒）で太線を引く。 */
   var pastHalf = game.finished || ['3', '4', '5'].indexOf(qKey(S.quarter)) !== -1;
   if (pastHalf || game.finished) {
     ['A', 'B'].forEach(function (tt) {
