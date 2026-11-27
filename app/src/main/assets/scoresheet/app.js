@@ -9,6 +9,8 @@
    ============================================================ */
 'use strict';
 
+var APP_VERSION = '1.13';
+
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
 var ARCHIVE_KEY = 'basketball-scoresheet-archive-v1';
@@ -35,7 +37,7 @@ function defaultState() {
     game: {
       tournament: '', date: '', time: '', venue: '', gameNo: '', endTime: '',
       crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '',
-      use3pt: true, finished: false
+      finished: false
     },
     teams: { A: emptyTeam('白'), B: emptyTeam('青') },
     quarter: '1',
@@ -180,9 +182,6 @@ function bindInfo() {
     el.value = S.game[pair[1]] || '';
     el.oninput = function () { S.game[pair[1]] = el.value; save(); };
   });
-  var c3 = document.getElementById('gUse3pt');
-  c3.checked = !!S.game.use3pt;
-  c3.onchange = function () { S.game.use3pt = c3.checked; save(); renderRecord(); };
   var cf = document.getElementById('gFinished');
   cf.checked = !!S.game.finished;
   cf.onchange = function () {
@@ -477,7 +476,7 @@ function renderRecord() {
           var playLabel = part ? '出場中' : '出場';
           var ptsBtns = '<button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="1">+1</button> ' +
             '<button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="2">+2</button>' +
-            (S.game.use3pt ? ' <button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="3">+3</button>' : '');
+            ' <button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="3">+3</button>';
           return '<tr' + (fc >= 5 ? ' class="out"' : (fc === 4 ? ' class="warn4"' : '')) + '>' +
             '<td><button type="button" class="play' + (part ? ' on' : '') + '" data-act="play" data-team="' + t + '" data-idx="' + i + '">' + playLabel + '</button></td>' +
             '<td class="pname"><span class="pno">' + esc(p.no || '―') + '</span> ' + esc(p.name) +
@@ -575,6 +574,12 @@ var FOUL_TYPES_PLAYER = ['P', 'P1', 'P2', 'P3', 'U', 'U1', 'U2', 'T', 'T1', 'D']
 var FOUL_TYPES_COACH = ['C', 'C1', 'C2', 'B', 'B1', 'B2', 'M', 'M1'];
 var FOUL_DESC_PLAYER = 'P＝パーソナル（通常のファウル）／U＝アンスポーツマンライク／T＝テクニカル／D＝ディスクォリファイイング（即退場）です。後ろの数字は、相手チームに与えるフリースローの本数です（数字なしはフリースローなし）。';
 var FOUL_DESC_COACH = 'C＝コーチ自身のテクニカルファウル／B＝ベンチメンバーのテクニカルファウル／M＝マンツーマンペナルティ（U12・U15のみ）です。後ろの数字は、相手チームに与えるフリースローの本数です（数字なしはフリースローなし）。';
+function setModalTeam(modalId, team) {
+  var box = document.querySelector('#' + modalId + ' .modal-box');
+  if (!box) return;
+  box.classList.toggle('team-a', team === 'A');
+  box.classList.toggle('team-b', team === 'B');
+}
 function openFoulModal() {
   var isCoach = typeof foulTarget.who === 'string';
   document.getElementById('foulModalTitle').textContent =
@@ -584,6 +589,7 @@ function openFoulModal() {
   document.getElementById('foulTypeBtns').innerHTML = types.map(function (ty) {
     return '<button type="button" data-type="' + ty + '">' + ty + '</button>';
   }).join('');
+  setModalTeam('foulModal', foulTarget.team);
   document.getElementById('foulModal').classList.remove('hidden');
 }
 document.getElementById('foulTypeBtns').addEventListener('click', function (e) {
@@ -632,6 +638,7 @@ function openToModal(team) {
     html += '<button type="button" data-min="' + mm + '">' + mm + '分</button>';
   }
   document.getElementById('toMinutes').innerHTML = html;
+  setModalTeam('toModal', team);
   document.getElementById('toModal').classList.remove('hidden');
 }
 function closeToModal() {
@@ -748,7 +755,7 @@ function renderFix() {
   root.innerHTML = items.map(function (it) {
     var k = qKey(it.q);
     var cls = (k === '1' || k === '3') ? 'qred' : 'qblue';
-    return '<button type="button" class="fix-item" data-kind="' + it.kind + '" data-i="' + it.i +
+    return '<button type="button" class="fix-item fix-' + String(it.team).toLowerCase() + '" data-kind="' + it.kind + '" data-i="' + it.i +
       '" data-team="' + it.team + '" data-q="' + esc(it.q) + '" data-ai="' + it.ai + '">' +
       '<span class="fix-q ' + cls + '">' + qLabel(it.q) + '</span>' +
       '<span class="fix-text">' + esc(fixItemText(it)) + '</span>' +
@@ -803,7 +810,7 @@ function openEdit(it) {
   if (it.kind === 'score') {
     var e = S.events[it.i];
     var ptsOpts = [1, 2, 3].map(function (p) {
-      var dis = (p === 3 && !S.game.use3pt && e.pts !== 3) ? ' disabled' : '';
+      var dis = '';
       return '<option value="' + p + '"' + (p === e.pts ? ' selected' : '') + dis + '>' + p + '点</option>';
     }).join('');
     fields =
@@ -914,7 +921,7 @@ document.getElementById('editDelete').addEventListener('click', function () {
 });
 document.getElementById('editCancel').addEventListener('click', closeEdit);
 
-/* ---------- 公式シート描画（canvas方式） ----------
+/* ---------- スコアシート描画（canvas方式） ----------
    JBA公式様式（一般用）そのものの画像（form_image.js の base64）を全面に
    描き、その上に記録データを「ペイント」するように重ね描きする。
    座標は docs/OVERLAY_SPEC_GENERAL.md の実測値（基準キャンバス 3319x4291 px）。 */
@@ -964,12 +971,6 @@ function textL(ctx, x, cy, s, size, color, bold) {
   ctx.fillStyle = color || COL_BLACK;
   setFont(ctx, size, !!bold);
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(String(s), x, cy);
-}
-function textR(ctx, x, cy, s, size, color, bold) {
-  ctx.fillStyle = color || COL_BLACK;
-  setFont(ctx, size, !!bold);
-  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
   ctx.fillText(String(s), x, cy);
 }
 function drawLine(ctx, x0, y0, x1, y1, color, w) {
@@ -1049,7 +1050,7 @@ function drawSheetCanvas() {
   if (game.time) textC(ctx, 1485, 220, game.time, 38, COL_BLACK);
   if (game.gameNo) textL(ctx, 275, 302, game.gameNo, 42, COL_BLACK, true);
   if (game.venue) {
-    textL(ctx, 890, 302, game.venue, fitSize(ctx, game.venue, 38, 720, false), COL_BLACK);
+    textL(ctx, 950, 302, game.venue, fitSize(ctx, game.venue, 38, 720, false), COL_BLACK);
   }
   if (game.crewChief) {
     textC(ctx, 2730, 220, game.crewChief, fitSize(ctx, game.crewChief, 40, 1150, false), COL_BLACK);
@@ -1212,7 +1213,7 @@ function drawSheetCanvas() {
     if (e.no) {
       textC(ctx, markCX, cy, e.no, 36, col, true);
     }
-    if (e.pts === 3 && game.use3pt) {
+    if (e.pts === 3) {
       ellipseOutline(ctx, markCX, cy, 46, 29, col, 5);
     }
     if (e.pts === 1) {
@@ -1386,7 +1387,7 @@ function drawSheetCanvas() {
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-  /* タブレット幅では記録タブの横に公式シートを同時表示する（プレビュー用canvasへ複写） */
+  /* タブレット幅では記録タブの横にスコアシートを同時表示する（プレビュー用canvasへ複写） */
   var pv = document.getElementById('sheetPreview');
   if (pv) {
     var pctx = pv.getContext('2d');
@@ -1695,7 +1696,7 @@ document.getElementById('tab-sheet').addEventListener('click', function (e) {
   else if (act === 'sharePdf') shareSheetPdf();
 });
 
-/* 公式シートプレビューの拡大・縮小（スマホでは全体表示だと文字が読めないため。
+/* スコアシートプレビューの拡大・縮小（スマホでは全体表示だと文字が読めないため。
    表示だけの拡大で、保存される画像・PDFには影響しない）
    「全体を表示」は、シート全体が枠（.sheet-scroll）の中に一度に収まる大きさにする */
 var sheetZoom = 1;
@@ -1769,7 +1770,7 @@ function practicePlayers(t) {
 }
 function practiceSeed() {
   var s = {
-    game: { tournament: 'れんしゅうカップ', date: '', time: '', venue: 'みどり小学校', gameNo: '', endTime: '', crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '', use3pt: true, finished: false },
+    game: { tournament: 'れんしゅうカップ', date: '', time: '', venue: 'みどり小学校', gameNo: '', endTime: '', crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '', finished: false },
     teams: {
       A: { name: 'さくらバスケ', color: '白', coach: { name: '佐々木 健', license: '047' }, acoach: { name: '中村 翔', license: '059' }, players: practicePlayers('A') },
       B: { name: 'ひまわりバスケ', color: '青', coach: { name: '高田 修', license: '078' }, acoach: { name: '青木 翔', license: '082' }, players: practicePlayers('B') }
@@ -2389,10 +2390,6 @@ function handleVoiceCommand(rawText) {
   if (m) {
     var pts = Number(m[2]);
     if (pts < 1 || pts > 3) { voiceStatus(heard + '解釈できませんでした'); return; }
-    if (pts === 3 && !S.game.use3pt) {
-      voiceStatus(heard + '3ポイントは採用されていません（試合情報タブで有効にしてください）');
-      return;
-    }
     var pi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
     if (pi < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
     if (addScore(voiceTeam, pi, pts)) voiceStatus(heard + teamLabel(voiceTeam) + ' ' + m[1] + '番に' + pts + '点を追加しました');
@@ -2686,6 +2683,8 @@ window.onOcrError = function (code) {
 (function binderIntro() {
   var cover = document.getElementById('binderCover');
   if (!cover) return;
+  var bv = document.getElementById('binderVersion');
+  if (bv) bv.textContent = 'バージョン ' + APP_VERSION;
   /* 表紙の絵柄: ダンク(a)／ボール(b)／コート(c) は「順番ローテーション」で
      必ず一巡する（完全ランダムだと、たまたま同じ絵柄ばかり続くため）。
      レア金(rare) だけは毎回10%の抽選で割り込む。 */
