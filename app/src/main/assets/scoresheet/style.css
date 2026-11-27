@@ -337,6 +337,26 @@ button.practice-open {
   #printRoot img { width: 100%; height: auto; display: block; }
 }
 
+/* 履歴ドロップダウン（試合情報タブ：大会名・会場） */
+.form-grid label.hist-label { position: relative; }
+.hist-btn {
+  background: #f5f7fa; border: 1px solid #cfd8dc; border-radius: 6px;
+  padding: 3px 6px; font-size: 11px; line-height: 1; opacity: .85; cursor: pointer;
+}
+.hist-list {
+  position: absolute; top: 100%; left: 0; right: 0; z-index: 60; margin-top: 4px;
+  background: #fff; border: 1px solid #90a4ae; border-radius: 8px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .18);
+  max-height: 240px; overflow-y: auto;
+}
+.hist-item {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  background: none; border: none; border-bottom: 1px solid #eceff1;
+  padding: 10px 12px; font-size: 14px; color: #222;
+}
+.hist-item:last-child { border-bottom: none; }
+.hist-item:active { background: #eceff1; }
+
 /* 背景のカスタマイズ（試合情報タブ） */
 .bg-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .bg-swatch {
