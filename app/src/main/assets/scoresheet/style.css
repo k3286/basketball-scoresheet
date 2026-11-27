@@ -206,6 +206,16 @@ button.practice-open {
        140px は張り付き位置（100px）＋見出し＋下の余白の分 */
     max-height: calc(100vh - 140px); object-fit: contain;
   }
+  /* 左列の記録テーブル：見出しとボタンを単語の途中で折り返さない。
+     スマホ幅のレイアウトには影響しないよう、このメディアクエリ内だけに絞る */
+  #recordPanels table.record th { white-space: nowrap; font-size: 12px; padding: 5px 2px; }
+  #recordPanels table.record td { padding: 5px 2px; }
+  #recordPanels table.record button { white-space: nowrap; }
+  #recordPanels table.record button.play { min-width: 38px; padding: 8px 4px; font-size: 12px; }
+  #recordPanels table.record button.pts { min-width: 32px; padding: 8px 4px; font-size: 12px; }
+  #recordPanels table.record button.foul { min-width: 40px; padding: 12px 5px; font-size: 14px; }
+  /* 得点ボタン（+1/+2/+3）は2段に落とさず1行に並べる */
+  #recordPanels table.record td:nth-child(3) { white-space: nowrap; }
 }
 
 /* 音声入力 */
