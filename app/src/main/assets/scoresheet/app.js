@@ -9,7 +9,7 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.25';
+var APP_VERSION = '1.26';
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -1068,7 +1068,7 @@ function drawLicense(ctx, license, centersX, cy) {
   var s = trimStr(license);
   if (!s) return;
   var digits = ('000' + s).slice(-3);
-  for (var k = 0; k < 3; k++) textC(ctx, centersX[k], cy, digits.charAt(k), 38, COL_BLACK);
+  for (var k = 0; k < 3; k++) textC(ctx, centersX[k], cy, digits.charAt(k), 40, COL_BLACK, true);
 }
 
 function drawSheetCanvas() {
@@ -1099,7 +1099,7 @@ function drawSheetCanvas() {
   var foulCX = [1090, 1193, 1295, 1398, 1500];
   var coachFoulX = [1244, 1346, 1449, 1551];
   var coachFoulCX = [1295, 1398, 1500];
-  var blockNameY = { A: 402, B: 2107 };
+  var blockNameY = { A: 390, B: 2095 };
   var tfOrigin = {
     A: { '1': [811, 497], '2': [1217, 497], '3': [811, 565], '4': [1217, 565] },
     B: { '1': [811, 2203], '2': [1217, 2203], '3': [811, 2271], '4': [1217, 2271] }
@@ -1107,39 +1107,39 @@ function drawSheetCanvas() {
   var tfBoxOff = [41.75, 119.25, 196.9, 271.6];
   var toColCX = [110, 170, 229.5];
   var toRowCY = {
-    A: { H1: 531, H2: 598.5, OT: 666 },
-    B: { H1: 2237, H2: 2304.5, OT: 2372 }
+    A: { H1: 528, H2: 590.5, OT: 651.5 },
+    B: { H1: 2234, H2: 2297, OT: 2357.5 }
   };
   var RUN_TOP = 489, RUN_PITCH = 65.5, RUN_BOT = 3109;
   function runGX(g) { return 1653 + g * 410; }
 
   /* ---------- ヘッダー ---------- */
   if (game.tournament) {
-    textL(ctx, 350, 220, game.tournament, fitSize(ctx, game.tournament, 44, 380, true), COL_BLACK, true);
+    textL(ctx, 350, 208, game.tournament, fitSize(ctx, game.tournament, 44, 380, true), COL_BLACK, true);
   }
   if (game.date) {
     var dp = String(game.date).split('-');
     if (dp.length === 3) {
-      textC(ctx, 1057, 220, Number(dp[0]) + '/' + Number(dp[1]) + '/' + Number(dp[2]), 38, COL_BLACK);
+      textC(ctx, 1057, 208, Number(dp[0]) + '/' + Number(dp[1]) + '/' + Number(dp[2]), 38, COL_BLACK, true);
     } else {
-      textC(ctx, 1057, 220, game.date, 38, COL_BLACK);
+      textC(ctx, 1057, 208, game.date, 38, COL_BLACK, true);
     }
   }
-  if (game.time) textC(ctx, 1485, 220, game.time, 38, COL_BLACK);
+  if (game.time) textC(ctx, 1485, 208, game.time, 38, COL_BLACK, true);
   if (game.gameNo) textL(ctx, 275, 302, game.gameNo, 42, COL_BLACK, true);
   if (game.venue) {
-    textL(ctx, 950, 302, game.venue, fitSize(ctx, game.venue, 38, 720, false), COL_BLACK);
+    textL(ctx, 950, 302, game.venue, fitSize(ctx, game.venue, 38, 720, true), COL_BLACK, true);
   }
   if (game.crewChief) {
-    textC(ctx, 2730, 220, game.crewChief, fitSize(ctx, game.crewChief, 40, 1150, false), COL_BLACK);
+    textC(ctx, 2730, 208, game.crewChief, fitSize(ctx, game.crewChief, 40, 1150, true), COL_BLACK, true);
   }
   /* チーム名：上部の Team A / Team B の線と、各ブロックの「チームA：」の線の両方に書く */
   if (teams.A.name) {
-    textL(ctx, 390, 92, teams.A.name, fitSize(ctx, teams.A.name, 48, 1080, true), COL_BLACK, true);
+    textL(ctx, 390, 87, teams.A.name, fitSize(ctx, teams.A.name, 48, 1080, true), COL_BLACK, true);
     textL(ctx, 400, blockNameY.A, teams.A.name, fitSize(ctx, teams.A.name, 44, 1050, true), COL_BLACK, true);
   }
   if (teams.B.name) {
-    textL(ctx, 2000, 92, teams.B.name, fitSize(ctx, teams.B.name, 48, 1080, true), COL_BLACK, true);
+    textL(ctx, 2000, 87, teams.B.name, fitSize(ctx, teams.B.name, 48, 1080, true), COL_BLACK, true);
     textL(ctx, 400, blockNameY.B, teams.B.name, fitSize(ctx, teams.B.name, 44, 1050, true), COL_BLACK, true);
   }
 
@@ -1185,7 +1185,7 @@ function drawSheetCanvas() {
       var cy = top + ROW_H / 2;
       drawLicense(ctx, p.license, licCX, cy);
       if (p.name) {
-        textL(ctx, 295, cy, p.name, fitSize(ctx, p.name, 40, 520, false), COL_BLACK);
+        textL(ctx, 295, cy, p.name, fitSize(ctx, p.name, 40, 520, true), COL_BLACK, true);
       }
       if (p.no) {
         textC(ctx, 885, cy, p.no, 46, COL_BLACK, true);
@@ -1198,7 +1198,7 @@ function drawSheetCanvas() {
         drawLine(ctx, 954, top + 13, 1022, top + ROW_H - 13, inCol, 6);
         drawLine(ctx, 954, top + ROW_H - 13, 1022, top + 13, inCol, 6);
         if (starterSet[idx]) {
-          ellipseOutline(ctx, 988, cy, 47, 30, COL_RED, 5);
+          ellipseOutline(ctx, 988, cy, 41, 25, COL_RED, 5);
         }
       }
       var flist = (pfouls[idx] || []).slice(0, 5);
@@ -1212,7 +1212,7 @@ function drawSheetCanvas() {
       var cy2 = ct[1] + ROW_H / 2;
       drawLicense(ctx, person.license, coachLicCX, cy2);
       if (person.name) {
-        textL(ctx, 545, cy2, person.name, fitSize(ctx, person.name, 40, 680, false), COL_BLACK);
+        textL(ctx, 545, cy2, person.name, fitSize(ctx, person.name, 40, 680, true), COL_BLACK, true);
       }
       var cflist = (pfouls[ct[2]] || []).slice(0, 3);
       cflist.forEach(function (f, j) {
@@ -1292,7 +1292,7 @@ function drawSheetCanvas() {
       textC(ctx, markCX, cy, e.no, 36, col, true);
     }
     if (e.pts === 3) {
-      ellipseOutline(ctx, markCX, cy, 46, 29, col, 5);
+      ellipseOutline(ctx, markCX, cy, 42, 24, col, 5);
     }
     if (e.pts === 1) {
       ellipseFill(ctx, numCX, cy, 24, 24, col);
@@ -1302,13 +1302,13 @@ function drawSheetCanvas() {
     var isQEnd = lastOfQuarter[tt + '|' + qKey(e.q)] === idx;
     var isFinal = !!game.finished && lastEventIdx[tt] === idx;
     if (isQEnd || isFinal) {
-      ellipseOutline(ctx, numCX, cy, 49, 30, col, isFinal ? 8 : 5);
+      ellipseOutline(ctx, numCX, cy, 44, 25, col, isFinal ? 8 : 5);
       var pairX0 = tt === 'A' ? gx : gx + 205;
       var pairX1 = tt === 'A' ? gx + 205 : gx + 410;
-      var yLine = top + RUN_PITCH - 3;
-      drawLine(ctx, pairX0, yLine, pairX1, yLine, col, 7);
+      var yLine = top + RUN_PITCH - 9;
+      drawLine(ctx, pairX0, yLine, pairX1, yLine, col, 6);
       if (isFinal) {
-        drawLine(ctx, pairX0, yLine - 9, pairX1, yLine - 9, col, 6);
+        drawLine(ctx, pairX0, yLine - 8, pairX1, yLine - 8, col, 5);
       }
     }
   });
@@ -1343,7 +1343,7 @@ function drawSheetCanvas() {
     }
   }
   if (game.endTime) {
-    textL(ctx, 2250, 4189, game.endTime, 44, COL_BLACK);
+    textL(ctx, 2250, 4189, game.endTime, 44, COL_BLACK, true);
   }
 
   /* ---------- 締めの線（試合終了時のみ） ---------- */
