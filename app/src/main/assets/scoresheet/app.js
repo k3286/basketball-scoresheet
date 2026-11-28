@@ -9,7 +9,7 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.29';
+var APP_VERSION = '1.30';
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -56,7 +56,7 @@ function defaultState() {
   return {
     game: {
       tournament: '', date: '', time: '', venue: '', gameNo: '', endTime: '',
-      crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '',
+      crewChief: '', umpire: '', umpire2: '', scorer: '', timer: '', aScorer: '', shotClock: '',
       finished: false
     },
     teams: { A: emptyTeam('白'), B: emptyTeam('青') },
@@ -191,7 +191,7 @@ document.querySelectorAll('#tabs button').forEach(function (b) {
 var INFO_FIELDS = [
   ['gTournament', 'tournament'], ['gDate', 'date'], ['gTime', 'time'],
   ['gVenue', 'venue'], ['gGameNo', 'gameNo'], ['gEndTime', 'endTime'],
-  ['gCrewChief', 'crewChief'], ['gUmpire', 'umpire'], ['gScorer', 'scorer'],
+  ['gCrewChief', 'crewChief'], ['gUmpire', 'umpire'], ['gUmpire2', 'umpire2'], ['gScorer', 'scorer'],
   ['gTimer', 'timer'], ['gAScorer', 'aScorer'], ['gShotClock', 'shotClock']
 ];
 function bindInfo() {
@@ -1918,7 +1918,7 @@ function practicePlayers(t) {
 }
 function practiceSeed() {
   var s = {
-    game: { tournament: '練習カップ', date: '', time: '', venue: 'みどり小学校', gameNo: '', endTime: '', crewChief: '', umpire: '', scorer: '', timer: '', aScorer: '', shotClock: '', finished: false },
+    game: { tournament: '練習カップ', date: '', time: '', venue: 'みどり小学校', gameNo: '', endTime: '', crewChief: '', umpire: '', umpire2: '', scorer: '', timer: '', aScorer: '', shotClock: '', finished: false },
     teams: {
       A: { name: 'さくらバスケ', color: '白', coach: { name: '佐々木 健', license: '047' }, acoach: { name: '中村 翔', license: '059' }, players: practicePlayers('A') },
       B: { name: 'ひまわりバスケ', color: '青', coach: { name: '高田 修', license: '078' }, acoach: { name: '青木 翔', license: '082' }, players: practicePlayers('B') }
