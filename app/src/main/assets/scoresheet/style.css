@@ -264,10 +264,16 @@ button.practice-open {
 .fix-drag { color: #999; font-size: 18px; line-height: 1; padding: 4px 6px 4px 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .fix-item.dragging { opacity: .7; position: relative; z-index: 5; box-shadow: 0 6px 16px rgba(0,0,0,.28); }
 /* 試合情報：大会名・会場は全幅、日付・試合No.・開始時間は3つ並び、終了時間は半幅 */
-.form-grid.info-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.form-grid.info-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
 .info-grid .span-all { grid-column: 1 / -1; }
-.info-grid .cell-2 { grid-column: span 2; }
-.info-grid .cell-3 { grid-column: span 3; }
+.info-grid .cell-d { grid-column: span 5; }
+.info-grid .cell-n { grid-column: span 3; }
+.info-grid .cell-t { grid-column: span 4; }
+.info-grid .cell-3 { grid-column: span 6; }
+.info-grid input[type="date"] { font-size: 15px; padding-left: 6px; padding-right: 2px; }
+.info-grid .date-cell { position: relative; }
+.info-grid input.date-native { position: absolute; left: 8px; bottom: 10px; width: 1px; height: 1px; min-height: 0; padding: 0; border: none; opacity: 0; pointer-events: none; }
+.info-grid #gDateText { background: #fff; }
 .edit-desc { background: #fff8e1; border-radius: 6px; padding: 8px 10px; font-size: 14px; margin: 0 0 12px; }
 .modal-box label.flabel { display: block; font-size: 12px; color: #555; margin-bottom: 10px; }
 .modal-box select {

@@ -121,7 +121,7 @@
   <img class="cover-art art-tiger" src="cover_tiger.svg" alt="">
   <div class="binder-main">
     <div class="binder-title">バスケ<br>スコアシート</div>
-    <div class="binder-version" id="binderVersion">バージョン 1.30</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.31</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -160,16 +160,16 @@
     <div class="form-grid info-grid">
       <label class="hist-label span-all">大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）第○回 バスケットボール大会"><button type="button" class="mic-btn" title="音声入力">🎤</button><button type="button" class="hist-btn" data-hist-btn="tournament" title="履歴から選ぶ">▼</button></span><div class="hist-list" id="tournamentHist" style="display:none"></div></label>
       <label class="hist-label span-all">会場 <span class="input-row"><input type="text" id="gVenue"><button type="button" class="mic-btn" title="音声入力">🎤</button><button type="button" class="hist-btn" data-hist-btn="venue" title="履歴から選ぶ">▼</button></span><div class="hist-list" id="venueHist" style="display:none"></div></label>
-      <label class="cell-2">日付 <input type="date" id="gDate"></label>
-      <label class="cell-2">試合No.（Game No.） <span class="input-row"><input type="text" id="gGameNo" placeholder="例）2"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
-      <label class="cell-2">開始時間 <input type="time" id="gTime"></label>
+      <label class="cell-d date-cell">日付 <input type="text" id="gDateText" placeholder="yyyy/mm/dd" readonly><input type="date" id="gDate" class="date-native" tabindex="-1"></label>
+      <label class="cell-n">試合No.（Game No.） <span class="input-row"><input type="text" id="gGameNo" placeholder="例）2"></span></label>
+      <label class="cell-t">開始時間 <input type="time" id="gTime"></label>
       <label class="cell-3">試合終了時間 <input type="time" id="gEndTime"></label>
     </div>
     <h2>審判・TO</h2>
     <div class="form-grid">
       <label>クルーチーフ <span class="input-row"><input type="text" id="gCrewChief"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
-      <label>アンパイア1 <span class="input-row"><input type="text" id="gUmpire"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
-      <label>アンパイア2 <span class="input-row"><input type="text" id="gUmpire2"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>1st アンパイア <span class="input-row"><input type="text" id="gUmpire"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
+      <label>2nd アンパイア <span class="input-row"><input type="text" id="gUmpire2"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
       <label>スコアラー <span class="input-row"><input type="text" id="gScorer"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
       <label>タイマー <span class="input-row"><input type="text" id="gTimer"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>
       <label>A・スコアラー <span class="input-row"><input type="text" id="gAScorer"><button type="button" class="mic-btn" title="音声入力">🎤</button></span></label>

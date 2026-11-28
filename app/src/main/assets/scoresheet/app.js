@@ -9,7 +9,7 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.30';
+var APP_VERSION = '1.31';
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -200,6 +200,18 @@ function bindInfo() {
     el.value = S.game[pair[1]] || '';
     el.oninput = function () { S.game[pair[1]] = el.value; save(); };
   });
+  var gDateEl = document.getElementById('gDate');
+  var gDateText = document.getElementById('gDateText');
+  if (gDateEl && gDateText) {
+    gDateText.value = S.game.date ? S.game.date.replace(/-/g, '/') : '';
+    gDateEl.onchange = function () {
+      S.game.date = gDateEl.value; save();
+      gDateText.value = gDateEl.value ? gDateEl.value.replace(/-/g, '/') : '';
+    };
+    gDateText.onclick = function () {
+      try { gDateEl.showPicker(); } catch (e) { gDateEl.focus(); gDateEl.click(); }
+    };
+  }
   var cf = document.getElementById('gFinished');
   cf.checked = !!S.game.finished;
   cf.onchange = function () {
