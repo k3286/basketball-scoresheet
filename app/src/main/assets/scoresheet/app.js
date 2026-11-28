@@ -9,7 +9,7 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.31';
+var APP_VERSION = '1.32';
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -1243,6 +1243,13 @@ function drawSheetCanvas() {
   if (game.crewChief) {
     textC(ctx, 2730, 208, game.crewChief, fitSize(ctx, game.crewChief, 40, 1150, true), COL_BLACK, true);
   }
+  /* 1st / 2nd アンパイア：右上ブロックのラベルの右の空きに描く */
+  if (game.umpire) {
+    textC(ctx, 2360, 300, game.umpire, fitSize(ctx, game.umpire, 36, 380, true), COL_BLACK, true);
+  }
+  if (game.umpire2) {
+    textC(ctx, 3055, 300, game.umpire2, fitSize(ctx, game.umpire2, 36, 320, true), COL_BLACK, true);
+  }
   /* チーム名：上部の Team A / Team B の線と、各ブロックの「チームA：」の線の両方に書く */
   if (teams.A.name) {
     textL(ctx, 390, 87, teams.A.name, fitSize(ctx, teams.A.name, 48, 1080, true), COL_BLACK, true);
@@ -1441,6 +1448,28 @@ function drawSheetCanvas() {
   if (game.finished && !events.some(function (e) { return qKey(e.q) === '5'; })) {
     drawLine(ctx, 2505, 3732, 2747, 3668, COL_BLACK, 5);
     drawLine(ctx, 2915, 3732, 3157, 3668, COL_BLACK, 5);
+  }
+  /* ---------- 左下：TO欄と審判サイン欄（入力された名前だけを様式の線の上に描く） ---------- */
+  if (game.scorer) {
+    textC(ctx, 1090, 3794, game.scorer, fitSize(ctx, game.scorer, 36, 680, true), COL_BLACK, true);
+  }
+  if (game.aScorer) {
+    textC(ctx, 1090, 3857, game.aScorer, fitSize(ctx, game.aScorer, 36, 680, true), COL_BLACK, true);
+  }
+  if (game.timer) {
+    textC(ctx, 1090, 3919, game.timer, fitSize(ctx, game.timer, 36, 680, true), COL_BLACK, true);
+  }
+  if (game.shotClock) {
+    textC(ctx, 1090, 3981, game.shotClock, fitSize(ctx, game.shotClock, 36, 680, true), COL_BLACK, true);
+  }
+  if (game.crewChief) {
+    textC(ctx, 913, 4081, game.crewChief, fitSize(ctx, game.crewChief, 38, 1000, true), COL_BLACK, true);
+  }
+  if (game.umpire) {
+    textC(ctx, 595, 4167, game.umpire, fitSize(ctx, game.umpire, 36, 460, true), COL_BLACK, true);
+  }
+  if (game.umpire2) {
+    textC(ctx, 1360, 4167, game.umpire2, fitSize(ctx, game.umpire2, 36, 420, true), COL_BLACK, true);
   }
   if (totals.A > 0 || totals.B > 0 || game.finished) {
     textC(ctx, 2626, 3858, String(totals.A), 110, COL_BLACK, true);
