@@ -9,7 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.32';
+var APP_VERSION = '1.33';
+var APP_VERSION_CODE = 34;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -2946,3 +2947,59 @@ renderSheet();
 renderArchive();
 updatePracticeUI();
 setVoiceTeam('A');
+
+/* ============================================================
+   更新のお知らせ：公開中のバージョン情報ファイルを取得し、
+   自分より新しい版があればバナーを出す（オフライン時は静かに何もしない）
+   ============================================================ */
+var UPDATE_INFO_URL = 'https://k3286.github.io/basketball-scoresheet/version.json';
+var UPDATE_DISMISS_KEY = 'basketball-scoresheet-update-dismissed';
+
+function checkForUpdate() {
+  if (!window.fetch) return;
+  fetch(UPDATE_INFO_URL + '?t=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (info) {
+      if (!info || typeof info.versionCode !== 'number') return;
+      if (info.versionCode <= APP_VERSION_CODE) return;
+      var dismissed = 0;
+      try { dismissed = parseInt(localStorage.getItem(UPDATE_DISMISS_KEY) || '0', 10) || 0; } catch (e) {}
+      if (dismissed >= info.versionCode) return;
+      showUpdateBanner(info);
+    })
+    .catch(function () { /* 取得できないときは何もしない */ });
+}
+
+function showUpdateBanner(info) {
+  if (document.getElementById('updateBanner')) return;
+  var bar = document.createElement('div');
+  bar.id = 'updateBanner';
+  bar.className = 'update-banner noprint';
+  var msg = document.createElement('span');
+  msg.className = 'update-banner-msg';
+  msg.textContent = '新しい版 ' + (info.versionName || '') + ' があります';
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'update-banner-btn';
+  btn.textContent = 'Playで更新';
+  btn.addEventListener('click', function () {
+    if (window.AndroidUpdate && AndroidUpdate.openStorePage) AndroidUpdate.openStorePage();
+  });
+  var close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'update-banner-close';
+  close.setAttribute('aria-label', '閉じる');
+  close.textContent = '×';
+  close.addEventListener('click', function () {
+    try { localStorage.setItem(UPDATE_DISMISS_KEY, String(info.versionCode)); } catch (e) {}
+    bar.remove();
+  });
+  bar.appendChild(msg);
+  bar.appendChild(btn);
+  bar.appendChild(close);
+  var header = document.getElementById('appbar');
+  if (header && header.parentNode) header.parentNode.insertBefore(bar, header.nextSibling);
+  else if (document.body) document.body.insertBefore(bar, document.body.firstChild);
+}
+
+window.addEventListener('load', function () { setTimeout(checkForUpdate, 1500); });

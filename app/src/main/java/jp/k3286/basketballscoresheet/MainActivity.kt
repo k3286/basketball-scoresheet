@@ -145,6 +145,8 @@ class MainActivity : Activity() {
         val gb = BgBridge(this, webView)
         bgBridge = gb
         webView.addJavascriptInterface(gb, "AndroidBg")
+        // JavaScript から Play ストアの自アプリページを開くためのブリッジ（更新のお知らせ用）
+        webView.addJavascriptInterface(UpdateBridge(this), "AndroidUpdate")
 
         webView.loadUrl("file:///android_asset/scoresheet/index.html")
     }
@@ -609,6 +611,27 @@ class MainActivity : Activity() {
                     activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
                     activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidUpdate.openStorePage() から呼ばれ、
+     * Google Play の自アプリページを開くブリッジ（更新のお知らせバナー用）。
+     */
+    class UpdateBridge(private val context: Context) {
+        @JavascriptInterface
+        fun openStorePage() {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                val uri = android.net.Uri.parse(
+                    "https://play.google.com/store/apps/details?id=" + activity.packageName
+                )
+                try {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                } catch (e: Exception) {
+                    // Play ストア／ブラウザが無い環境では何もしない
                 }
             }
         }
