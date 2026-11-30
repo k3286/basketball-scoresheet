@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.34';
-var APP_VERSION_CODE = 35;
+var APP_VERSION = '1.35';
+var APP_VERSION_CODE = 36;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -1439,10 +1439,14 @@ function drawSheetCanvas() {
       if (p.no) {
         textC(ctx, 885, cy, p.no, 46, COL_BLACK, true);
       }
-      /* Player in：出場したQの色で×印。先発は赤○で囲む（JBA TOマニュアル） */
+      /* Player in：出場したQの色で×印。先発は赤○で囲む（JBA TOマニュアル）。
+         先発に指定した選手は、まだ出場マークが無くても第1Qの先発として
+         ×＋赤○を描く（公式シートでは先発は試合開始時点で記入されるため。
+         指定を外せば消える） */
       var marks = part[idx] || part[String(idx)] || {};
-      if (marks['in']) {
-        var inQ = marks['in'];
+      var inMark = marks['in'] || (starterSet[idx] ? '1' : null);
+      if (inMark) {
+        var inQ = inMark;
         var inCol = (inQ === 'i') ? COL_BLACK : qColorCanvas(inQ);
         drawLine(ctx, 954, top + 13, 1022, top + ROW_H - 13, inCol, 6);
         drawLine(ctx, 954, top + ROW_H - 13, 1022, top + 13, inCol, 6);
