@@ -43,6 +43,10 @@ h2 { font-size: 16px; border-left: 5px solid #e65100; padding-left: 8px; margin:
   .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .form-grid label.check { flex-direction: row; align-items: center; font-size: 14px; color: #222; }
+.form-grid select {
+  padding: 9px; font-size: 15px; border: 1px solid #bbb; border-radius: 6px; color: #222;
+  width: 100%; min-width: 0; background: #fff;
+}
 .danger-zone { margin-top: 28px; }
 button.danger { background: #c62828; color: #fff; border: none; padding: 10px 14px; border-radius: 6px; font-size: 14px; }
 .hint { font-size: 12px; color: #777; }
@@ -62,6 +66,14 @@ table.roster th, table.roster td { border: 1px solid #ddd; padding: 5px 3px; fon
 table.roster input { width: 100%; border: none; padding: 10px 4px; font-size: 16px; background: transparent; }
 table.roster input.no { text-align: center; }
 table.roster input.lic { text-align: center; }
+/* 先発トグル（選手登録タブ）：指定があればシートの先発の赤○は指定どおりになる */
+.starter-toggle {
+  border: 1px solid #aed581; background: #f1f8e9; color: #33691e; border-radius: 6px;
+  padding: 8px 6px; font-size: 13px; font-weight: bold; min-width: 52px; white-space: nowrap;
+}
+.starter-toggle.on { background: #33691e; color: #fff; }
+/* 背番号の重複警告（ブロックはしない注意書き） */
+.dup-warn { color: #c62828; font-size: 12.5px; font-weight: bold; margin: 6px 0 0; }
 .coach-rows { margin-top: 8px; display: grid; gap: 6px; }
 .coach-rows .row label { font-size: 12px; color: #555; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
@@ -94,7 +106,7 @@ table.record button {
   background: #e3f2fd; color: #1565c0; white-space: nowrap;
 }
 table.record td:nth-child(3) { white-space: nowrap; }
-table.record button.pts { background: #e65100; color: #fff; min-width: 34px; padding: 8px 5px; }
+table.record button.pts { background: #e65100; color: #fff; min-width: 44px; padding: 12px 7px; font-size: 15px; }
 table.record button.foul { background: #fff; color: #c62828; border: 2px solid #c62828; min-width: 44px; padding: 12px 7px; font-size: 15px; }
 table.record button.play { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; min-width: 56px; padding: 8px 6px; }
 table.record button.play.on { background: #33691e; color: #fff; }
@@ -154,6 +166,14 @@ button.practice-open {
 .modal-box input[type="number"] { width: 100%; padding: 10px; font-size: 17px; border: 1px solid #bbb; border-radius: 6px; margin: 6px 0 12px; }
 .modal-row { display: flex; gap: 8px; }
 .modal-row button { flex: 1; padding: 11px; border-radius: 8px; font-size: 14px; }
+/* スコアシートタブの試合終了まわり（試合情報タブと双方向同期） */
+.sheet-finish { display: flex; align-items: center; gap: 10px 20px; flex-wrap: wrap; margin-bottom: 10px; }
+.sheet-finish label.check { display: flex; flex-direction: row; align-items: center; gap: 6px; font-size: 14px; color: #222; }
+.sheet-finish label.check input[type="checkbox"] { width: 18px; height: 18px; }
+.sheet-finish .sheet-endtime { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #555; }
+.sheet-finish .sheet-endtime input[type="time"] {
+  padding: 8px; font-size: 14px; border: 1px solid #bbb; border-radius: 6px; color: #222;
+}
 .sheet-actions { margin-bottom: 10px; display: flex; align-items: center; gap: 10px 18px; flex-wrap: wrap; }
 .sheet-actions .sa-group { display: inline-flex; gap: 8px; flex-wrap: wrap; }
 .sheet-actions-bottom { margin-top: 10px; margin-bottom: 2px; }
@@ -213,7 +233,7 @@ button.practice-open {
   #recordPanels table.record td { padding: 5px 2px; }
   #recordPanels table.record button { white-space: nowrap; }
   #recordPanels table.record button.play { min-width: 38px; padding: 8px 4px; font-size: 12px; }
-  #recordPanels table.record button.pts { min-width: 32px; padding: 8px 4px; font-size: 12px; }
+  #recordPanels table.record button.pts { min-width: 40px; padding: 12px 5px; font-size: 14px; }
   #recordPanels table.record button.foul { min-width: 40px; padding: 12px 5px; font-size: 14px; }
   /* 得点ボタン（+1/+2/+3）は2段に落とさず1行に並べる */
   #recordPanels table.record td:nth-child(3) { white-space: nowrap; }
