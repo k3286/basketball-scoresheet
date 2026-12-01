@@ -161,7 +161,7 @@
       <label class="hist-label span-all">大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）第○回 バスケットボール大会"><button type="button" class="mic-btn" title="音声入力">🎤</button><button type="button" class="hist-btn" data-hist-btn="tournament" title="履歴から選ぶ">▼</button></span><div class="hist-list" id="tournamentHist" style="display:none"></div></label>
       <label class="hist-label span-all">会場 <span class="input-row"><input type="text" id="gVenue"><button type="button" class="mic-btn" title="音声入力">🎤</button><button type="button" class="hist-btn" data-hist-btn="venue" title="履歴から選ぶ">▼</button></span><div class="hist-list" id="venueHist" style="display:none"></div></label>
       <label class="cell-d date-cell">日付 <input type="text" id="gDateText" placeholder="yyyy/mm/dd" readonly><input type="date" id="gDate" class="date-native" tabindex="-1"></label>
-      <label class="cell-n">試合No.（Game No.） <span class="input-row"><input type="text" id="gGameNo" placeholder="例）2"></span></label>
+      <label class="cell-n">試合No. <span class="input-row"><input type="text" id="gGameNo" placeholder="例）2"></span></label>
       <label class="cell-t">開始時間 <input type="time" id="gTime"></label>
       <label class="cell-3">試合終了時間 <input type="time" id="gEndTime"></label>
     </div>
@@ -284,21 +284,7 @@
 
   <!-- ===== スコアシート ===== -->
   <section id="tab-sheet" class="tabpage">
-    <p class="hint">紙のスコアシートと同じレイアウトの画像の上に、記録した内容をそのまま描いたシートです。保存・共有のボタンはシートの上下にあります。</p>
-    <div class="sheet-finish noprint">
-      <label class="check"><input type="checkbox" id="gFinishedSheet"> 試合終了（最終スコアを確定）</label>
-      <label class="sheet-endtime">試合終了時間 <input type="time" id="gEndTimeSheet"></label>
-    </div>
-    <div class="sheet-actions sheet-actions-top noprint">
-      <span class="sa-group">
-        <button type="button" data-act="saveImage">🖼 画像として保存</button>
-        <button type="button" data-act="shareImage">📤 画像を共有</button>
-      </span>
-      <span class="sa-group">
-        <button type="button" data-act="savePdf">📄 PDFで保存</button>
-        <button type="button" data-act="sharePdf">📤 PDFを共有</button>
-      </span>
-    </div>
+    <p class="hint">紙のスコアシートと同じレイアウトの画像の上に、記録した内容をそのまま描いたシートです。保存・共有のボタンはシートの下にあります。</p>
     <div class="sheet-zoom noprint">
       <button id="btnZoomOut" type="button">－ 縮小</button>
       <span id="zoomLabel">100%</span>
@@ -307,6 +293,10 @@
     </div>
     <div class="sheet-scroll">
       <canvas id="sheetCanvas" width="3319" height="4291"></canvas>
+    </div>
+    <div class="sheet-finish noprint">
+      <label class="check"><input type="checkbox" id="gFinishedSheet"> 試合終了（最終スコアを確定）</label>
+      <label class="sheet-endtime">試合終了時間 <input type="time" id="gEndTimeSheet"></label>
     </div>
     <div class="sheet-actions sheet-actions-bottom noprint">
       <span class="sa-group">

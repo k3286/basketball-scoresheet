@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.35';
-var APP_VERSION_CODE = 36;
+var APP_VERSION = '1.36';
+var APP_VERSION_CODE = 37;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -278,8 +278,13 @@ function syncFinishedUI() {
   var et = document.getElementById('gEndTimeSheet');
   if (et) et.value = S.game.endTime || '';
 }
+/* 現在時刻を "HH:MM" で返す（試合終了チェック時の自動入力用） */
+function nowTimeStr() {
+  var d = new Date();
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
 /* 「試合終了」の切り替えは、どちらのタブから操作してもこの経路を通す。
-   同点確認・終了時間の未入力確認（どちらも進めることはできる）→
+   同点確認（進めることはできる）→ 終了時間の自動入力 →
    締めの線の再描画 → 自動バックアップ、までが1セット。 */
 function setGameFinished(checked) {
   if (checked) {
@@ -287,9 +292,8 @@ function setGameFinished(checked) {
     if (totalScore('A') === totalScore('B')) {
       if (!confirm('同点です。延長が必要です。\nこのまま試合終了にしますか？')) { syncFinishedUI(); return; }
     }
-    if (!trimStr(S.game.endTime)) {
-      if (!confirm('試合終了時間が入力されていません。\nこのまま試合終了にしますか？')) { syncFinishedUI(); return; }
-    }
+    /* 終了時間が空なら、チェックした時点の現在時刻を入れる（入力済みの場合は何もしない） */
+    if (!trimStr(S.game.endTime)) S.game.endTime = nowTimeStr();
   }
   S.game.finished = !!checked; save(); renderSheet();
   syncFinishedUI();
