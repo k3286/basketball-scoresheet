@@ -251,7 +251,11 @@
         <span id="voiceTeamLabel"></span>
       </div>
     </div>
-    <p class="hint">音声コマンド例：「4番 2点」「7番 フリースロー」「5番 ファウル 2本」「5番 アンスポ 2本」「5番 テクニカル」「Bチーム」「タイムアウト 6分」。間違えたら「元に戻す」で取り消せます。</p>
+    <button type="button" id="btnRecordHelp" class="help-toggle">説明を表示 ▽</button>
+    <div id="recordHelp" style="display:none">
+      <p class="hint">音声コマンド例：「4番 2点」「7番 フリースロー」「5番 ファウル 2本」「5番 アンスポ 2本」「5番 テクニカル」「Bチーム」「タイムアウト 6分」。間違えたら「元に戻す」で取り消せます。</p>
+      <p class="hint">「出場」ボタンはタップで付け外しできます（スコアシートの Player in の印）。得点・ファウルを記録した選手は自動で出場扱いになります。</p>
+    </div>
     <div class="quarter-bar">
       <span>記録するクォーター：</span>
       <div class="qbtns" id="quarterBtns">
@@ -263,7 +267,6 @@
       </div>
     </div>
     <div class="tf-bar" id="tfBar"></div>
-    <p class="hint">「出場」ボタンはタップで付け外しできます（スコアシートの Player in の印）。得点・ファウルを記録した選手は自動で出場扱いになります。</p>
     <div class="rec-switch" id="recSwitch">
       <button type="button" id="recTeamA" class="rec-team active"></button>
       <button type="button" id="recTeamB" class="rec-team"></button>

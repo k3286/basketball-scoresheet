@@ -98,6 +98,8 @@ table.roster input.lic { text-align: center; }
 .to-chips .chip { background: #eef; border-radius: 10px; padding: 2px 8px; margin-right: 4px; display: inline-block; }
 .to-chips .chip b { color: #c62828; margin-left: 3px; }
 table.record { width: 100%; border-collapse: collapse; margin-top: 6px; }
+table.record th { white-space: nowrap; font-size: 12px; }
+table.record .pbadges { margin-top: 3px; }
 table.record th, table.record td { border-bottom: 1px solid #eee; padding: 5px 3px; font-size: 13px; text-align: center; }
 table.record td.pname { text-align: left; }
 table.record .pno { font-weight: bold; }
@@ -178,6 +180,11 @@ button.practice-open {
 .sheet-actions .sa-group { display: inline-flex; gap: 8px; flex-wrap: wrap; }
 .sheet-actions-bottom { margin-top: 10px; margin-bottom: 2px; }
 .sheet-actions button { background: #e65100; color: #fff; border: none; padding: 11px 16px; border-radius: 8px; font-size: 15px; font-weight: bold; }
+.help-toggle {
+  background: #fff; color: #1565c0; border: 1px solid #1565c0; border-radius: 8px;
+  padding: 7px 12px; font-size: 13px; margin-bottom: 8px;
+}
+#recordHelp .hint { margin: 4px 0 8px; }
 .sheet-scroll { overflow: auto; max-height: 78vh; background: #888; padding: 10px; border-radius: 8px; }
 .sheet-zoom { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .sheet-zoom button {
@@ -227,9 +234,9 @@ button.practice-open {
        140px は張り付き位置（100px）＋見出し＋下の余白の分 */
     max-height: calc(100vh - 140px); object-fit: contain;
   }
-  /* 左列の記録テーブル：見出しとボタンを単語の途中で折り返さない。
+  /* 左列の記録テーブル：ボタンを単語の途中で折り返さない（見出しの折り返し禁止は本体の table.record th で指定）。
      スマホ幅のレイアウトには影響しないよう、このメディアクエリ内だけに絞る */
-  #recordPanels table.record th { white-space: nowrap; font-size: 12px; padding: 5px 2px; }
+  #recordPanels table.record th { padding: 5px 2px; }
   #recordPanels table.record td { padding: 5px 2px; }
   #recordPanels table.record button { white-space: nowrap; }
   #recordPanels table.record button.play { min-width: 38px; padding: 8px 4px; font-size: 12px; }
@@ -283,11 +290,11 @@ button.practice-open {
 .fix-arrow { color: #bbb; font-size: 18px; }
 .fix-drag { color: #999; font-size: 18px; line-height: 1; padding: 4px 6px 4px 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .fix-item.dragging { opacity: .7; position: relative; z-index: 5; box-shadow: 0 6px 16px rgba(0,0,0,.28); }
-/* 試合情報：大会名・会場・日付は全幅、その下に試合No.・開始時間・終了時間を3つ並べる */
+/* 試合情報：大会名・会場は全幅、日付は元の幅（12分の5）で1行、その下に試合No.・開始時間・終了時間を3つ並べる */
 .form-grid.info-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
 .info-grid .span-all { grid-column: 1 / -1; }
-.info-grid .cell-d { grid-column: 1 / -1; }
-.info-grid .cell-n { grid-column: span 4; }
+.info-grid .cell-d { grid-column: span 5; }
+.info-grid .cell-n { grid-column: 1 / span 4; }
 .info-grid .cell-t { grid-column: span 4; }
 .info-grid .cell-3 { grid-column: span 4; }
 .info-grid input[type="date"] { font-size: 15px; padding-left: 6px; padding-right: 2px; }
