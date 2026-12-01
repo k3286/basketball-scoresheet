@@ -142,6 +142,7 @@
   <button type="button" data-tab="record">記録</button>
   <button type="button" data-tab="fix">修正</button>
   <button type="button" data-tab="sheet">スコアシート</button>
+  <button type="button" data-tab="settings">設定</button>
 </nav>
 
 <div id="voiceStatus" class="voice-status noprint" role="status"></div>
@@ -196,42 +197,6 @@
     </div>
     <h2>過去の試合</h2>
     <div id="archiveList"></div>
-    <h2>データのバックアップと画面</h2>
-    <p class="hint">試合データを1つのファイルに書き出しておくと、機種変更や故障のときに、そのファイルから元通りに戻せます。進行中の試合・過去の試合・練習モードのデータが全部入ります。書き出したファイルは、Googleドライブなどに置いておくと安心です。</p>
-    <div>
-      <button id="btnBackupExport" type="button" class="btn-line">💾 バックアップを書き出す</button>
-      <button id="btnBackupImport" type="button" class="btn-line">📂 バックアップから戻す</button>
-    </div>
-    <input type="file" id="backupFileInput" accept=".json,application/json" style="display:none">
-    <p class="hint">「試合終了」にチェックすると、その時点のデータをアプリ内に自動でも保存します（自動バックアップ、最大3件）。アプリ内のうっかり操作への保険です。端末の故障や機種変更に備えるには、上のファイル書き出しもあわせてどうぞ。</p>
-    <p class="hint" id="autoBackupInfo"></p>
-    <div>
-      <button id="btnAutoBackupRestore" type="button" class="btn-line">↩ 自動バックアップから戻す</button>
-    </div>
-    <div class="form-grid checks" style="margin-top:14px">
-      <label class="check"><input type="checkbox" id="chkKeepScreenOn"> 試合中は画面を消さない（スリープ防止）</label>
-    </div>
-    <h2>背景のカスタマイズ</h2>
-    <p class="hint">変えるのは、画面いちばん後ろの背景だけです。スコアシートや、白いカードの部分は変わらないので、記録が見にくくなることはありません。写真を選んだ場合は、白をうっすら重ねて文字を読みやすくします。</p>
-    <div class="bg-swatches" id="bgSwatches">
-      <button type="button" class="bg-swatch" data-bg="default" style="background:#f4f6f8">デフォルト</button>
-      <button type="button" class="bg-swatch" data-bg="#ffffff" style="background:#ffffff">白</button>
-      <button type="button" class="bg-swatch" data-bg="#eceff1" style="background:#eceff1">薄グレー</button>
-      <button type="button" class="bg-swatch" data-bg="#e3f2fd" style="background:#e3f2fd">薄ブルー</button>
-      <button type="button" class="bg-swatch" data-bg="#e8f5e9" style="background:#e8f5e9">薄グリーン</button>
-      <button type="button" class="bg-swatch" data-bg="#fff3e0" style="background:#fff3e0">薄オレンジ</button>
-      <button type="button" class="bg-swatch" data-bg="#fce4ec" style="background:#fce4ec">薄ピンク</button>
-    </div>
-    <div style="margin-top:10px">
-      <button id="btnBgPick" type="button" class="btn-line">🖼 写真から選ぶ</button>
-      <button id="btnBgReset" type="button" class="btn-line">背景をリセット</button>
-    </div>
-    <input type="file" id="bgFileInput" accept="image/*" style="display:none">
-    <label class="bg-slider">写真の白かぶせ
-      <input type="range" id="bgOverlay" min="60" max="97" step="1" value="85">
-      <span id="bgOverlayVal">85%</span>
-    </label>
-    <p class="hint" id="bgStatus"></p>
   </section>
 
   <!-- ===== 選手登録 ===== -->
@@ -311,6 +276,55 @@
         <button type="button" data-act="sharePdf">📤 PDFを共有</button>
       </span>
     </div>
+  </section>
+
+  <!-- ===== 設定 ===== -->
+  <section id="tab-settings" class="tabpage">
+    <h2>設定・その他</h2>
+    <h2>バックアップ</h2>
+    <p class="hint">試合データを1つのファイルに書き出しておくと、機種変更や故障のときに、そのファイルから元通りに戻せます。進行中の試合・過去の試合・練習モードのデータが全部入ります。書き出したファイルは、Googleドライブなどに置いておくと安心です。</p>
+    <div>
+      <button id="btnBackupExport" type="button" class="btn-line">💾 バックアップを書き出す</button>
+      <button id="btnBackupImport" type="button" class="btn-line">📂 バックアップから戻す</button>
+    </div>
+    <input type="file" id="backupFileInput" accept=".json,application/json" style="display:none">
+    <p class="hint">「試合終了」にチェックすると、その時点のデータをアプリ内に自動でも保存します（自動バックアップ、最大3件）。アプリ内のうっかり操作への保険です。端末の故障や機種変更に備えるには、上のファイル書き出しもあわせてどうぞ。</p>
+    <p class="hint" id="autoBackupInfo"></p>
+    <div>
+      <button id="btnAutoBackupRestore" type="button" class="btn-line">↩ 自動バックアップから戻す</button>
+    </div>
+    <h2>画面・背景</h2>
+    <div class="form-grid checks">
+      <label class="check"><input type="checkbox" id="chkKeepScreenOn"> 試合中は画面を消さない（スリープ防止）</label>
+    </div>
+    <p class="hint">変えるのは、画面いちばん後ろの背景だけです。スコアシートや、白いカードの部分は変わらないので、記録が見にくくなることはありません。写真を選んだ場合は、白をうっすら重ねて文字を読みやすくします。</p>
+    <div class="bg-swatches" id="bgSwatches">
+      <button type="button" class="bg-swatch" data-bg="default" style="background:#f4f6f8">デフォルト</button>
+      <button type="button" class="bg-swatch" data-bg="#ffffff" style="background:#ffffff">白</button>
+      <button type="button" class="bg-swatch" data-bg="#eceff1" style="background:#eceff1">薄グレー</button>
+      <button type="button" class="bg-swatch" data-bg="#e3f2fd" style="background:#e3f2fd">薄ブルー</button>
+      <button type="button" class="bg-swatch" data-bg="#e8f5e9" style="background:#e8f5e9">薄グリーン</button>
+      <button type="button" class="bg-swatch" data-bg="#fff3e0" style="background:#fff3e0">薄オレンジ</button>
+      <button type="button" class="bg-swatch" data-bg="#fce4ec" style="background:#fce4ec">薄ピンク</button>
+    </div>
+    <div style="margin-top:10px">
+      <button id="btnBgPick" type="button" class="btn-line">🖼 写真から選ぶ</button>
+      <button id="btnBgReset" type="button" class="btn-line">背景をリセット</button>
+    </div>
+    <input type="file" id="bgFileInput" accept="image/*" style="display:none">
+    <label class="bg-slider">写真の白かぶせ
+      <input type="range" id="bgOverlay" min="60" max="97" step="1" value="85">
+      <span id="bgOverlayVal">85%</span>
+    </label>
+    <p class="hint" id="bgStatus"></p>
+    <h2>アプリ情報</h2>
+    <div class="info-list">
+      <div class="info-row"><span>バージョン</span><span class="info-val" id="settingsVersion"></span></div>
+      <button type="button" class="info-row info-link" id="linkHelp">使い方（ヘルプ）<span class="info-chev">›</span></button>
+      <button type="button" class="info-row info-link" id="linkPrivacy">プライバシーポリシー<span class="info-chev">›</span></button>
+      <button type="button" class="info-row info-link" id="linkFeedback">フィードバックを送る<span class="info-chev">›</span></button>
+    </div>
+    <p class="hint">リンクはブラウザで開きます。感想・不具合・ご要望は「フィードバックを送る」からどうぞ。</p>
   </section>
 </main>
 

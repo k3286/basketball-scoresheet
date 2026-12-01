@@ -31,6 +31,17 @@ body {
 main { padding: 12px; max-width: 900px; margin: 0 auto; }
 .tabpage { display: none; }
 .tabpage.active { display: block; }
+/* 設定タブ：アプリ情報の行リスト */
+.info-list { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.12); overflow: hidden; }
+.info-row {
+  display: flex; justify-content: space-between; align-items: center;
+  width: 100%; padding: 13px 12px; font-size: 14px; color: #222;
+  background: none; border: none; border-bottom: 1px solid #eee; text-align: left;
+}
+.info-row:last-child { border-bottom: none; }
+button.info-link { cursor: pointer; font-family: inherit; }
+.info-val { color: #888; }
+.info-chev { color: #bbb; font-size: 16px; }
 h2 { font-size: 16px; border-left: 5px solid #e65100; padding-left: 8px; margin: 18px 0 10px; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .form-grid label { display: flex; flex-direction: column; font-size: 12px; color: #555; gap: 4px; min-width: 0; }

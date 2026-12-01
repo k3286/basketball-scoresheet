@@ -2590,6 +2590,24 @@ window.__bgPicked = function (dataUrl) {
 })();
 applyBg();
 
+/* ---------- 設定タブ：アプリ情報（バージョン表示と外部リンク） ---------- */
+var HELP_URL = 'https://k3286.github.io/basketball-scoresheet/help.html';
+var PRIVACY_URL = 'https://k3286.github.io/basketball-scoresheet/privacy-policy.html';
+var FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSdjpb5M2tBvlSvaW4_9JNNCQXbIRAhSEvvzs9u5tfqqeKmGqQ/viewform';
+function openExternal(url) {
+  if (window.AndroidUpdate && AndroidUpdate.openUrl) { AndroidUpdate.openUrl(url); return; }
+  window.open(url, '_blank');
+}
+(function wireSettingsInfo() {
+  var v = document.getElementById('settingsVersion');
+  if (v) v.textContent = APP_VERSION;
+  var links = [['linkHelp', HELP_URL], ['linkPrivacy', PRIVACY_URL], ['linkFeedback', FEEDBACK_URL]];
+  links.forEach(function (pair) {
+    var el = document.getElementById(pair[0]);
+    if (el) el.addEventListener('click', function () { openExternal(pair[1]); });
+  });
+})();
+
 /* ---------- 音声入力（AndroidVoice ブリッジ） ----------
    ネイティブ側（MainActivity の VoiceBridge）が SpeechRecognizer で
    取得したテキストを window.onVoiceResult / window.onVoiceError で受け取る。

@@ -635,6 +635,24 @@ class MainActivity : Activity() {
                 }
             }
         }
+
+        /**
+         * JavaScript 側の window.AndroidUpdate.openUrl(url) から呼ばれ、
+         * https のリンクをブラウザで開くブリッジ（設定タブのヘルプ等）。
+         * https 以外は開かない。
+         */
+        @JavascriptInterface
+        fun openUrl(url: String) {
+            val activity = context as? Activity ?: return
+            if (!url.startsWith("https://")) return
+            activity.runOnUiThread {
+                try {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                } catch (e: Exception) {
+                    // ブラウザが無い環境では何もしない
+                }
+            }
+        }
     }
 
     /**
