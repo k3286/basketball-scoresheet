@@ -179,13 +179,15 @@
     </div>
     <h2>ルール設定</h2>
     <div class="form-grid checks">
+      <label class="check"><input type="checkbox" id="gFinished"> 試合終了（最終スコアを確定）</label>
+    </div>
+    <div class="form-grid">
       <label>クォーターの長さ
         <select id="gQLen">
           <option value="8">8分</option>
           <option value="10">10分</option>
         </select>
       </label>
-      <label class="check"><input type="checkbox" id="gFinished"> 試合終了（最終スコアを確定）</label>
     </div>
     <div class="danger-zone">
       <button id="btnNewGame" type="button" class="danger">新しい試合（今の試合は過去の試合に自動保存）</button>
