@@ -2454,6 +2454,42 @@ if (chkKeepScreenOnEl) {
 }
 applyKeepScreenOn();
 
+/* ---------- テーマカラー（設定タブで選択） ----------
+   テーマは CSS 変数（--accent など）で切り替える。body の data-theme 属性が
+   入口で、柄は #appbar の背景画像だけに付く。設定は localStorage（THEME_KEY）
+   に保存し、バックアップの対象キーには含めない（背景設定と同じ扱い）。 */
+var THEME_KEY = 'basketball-scoresheet-theme-v1';
+var THEME_NAMES = ['asanoha', 'ichimatsu', 'shippou', 'kikkou', 'stripe', 'dot', 'argyle', 'chevron'];
+var themeName = '';
+try {
+  var themeRaw = localStorage.getItem(THEME_KEY);
+  if (themeRaw && THEME_NAMES.indexOf(themeRaw) >= 0) themeName = themeRaw;
+} catch (e) {}
+function applyTheme() {
+  if (!document.body) return;
+  if (themeName) document.body.setAttribute('data-theme', themeName);
+  else document.body.removeAttribute('data-theme');
+  var sws = document.querySelectorAll('.theme-swatch');
+  for (var i = 0; i < sws.length; i++) {
+    var v = sws[i].getAttribute('data-theme');
+    var on = (themeName === '' && v === 'default') || v === themeName;
+    if (on) sws[i].classList.add('selected'); else sws[i].classList.remove('selected');
+  }
+}
+(function wireThemeSettings() {
+  var sw = document.getElementById('themeSwatches');
+  if (!sw) return;
+  sw.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.theme-swatch') : null;
+    if (!btn) return;
+    var v = btn.getAttribute('data-theme');
+    themeName = (v && THEME_NAMES.indexOf(v) >= 0) ? v : '';
+    try { localStorage.setItem(THEME_KEY, themeName); } catch (e) {}
+    applyTheme();
+  });
+})();
+applyTheme();
+
 /* ---------- 背景のカスタマイズ（一番後ろの背景だけ） ----------
    変えるのは body の背景だけ。公式シートの様式・白いカード類には触れない。
    写真は白かぶせ（60〜97%）を重ねるので、文字の読みにくさは出ない設計。
