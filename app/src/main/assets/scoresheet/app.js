@@ -1375,15 +1375,13 @@ function drawSheetCanvas() {
   if (game.tournament) {
     textL(ctx, 350, 208, game.tournament, fitSize(ctx, game.tournament, 44, 380, true), COL_BLACK, true);
   }
+  /* 日付・時間は様式の下線の中心に合わせる（2026-12-01 再実測: 日付線 937–1243、時間線 1449–1755） */
   if (game.date) {
     var dp = String(game.date).split('-');
-    if (dp.length === 3) {
-      textC(ctx, 1057, 208, Number(dp[0]) + '/' + Number(dp[1]) + '/' + Number(dp[2]), 38, COL_BLACK, true);
-    } else {
-      textC(ctx, 1057, 208, game.date, 38, COL_BLACK, true);
-    }
+    var dateStr = dp.length === 3 ? Number(dp[0]) + '/' + Number(dp[1]) + '/' + Number(dp[2]) : game.date;
+    textC(ctx, 1090, 208, dateStr, 38, COL_BLACK, true);
   }
-  if (game.time) textC(ctx, 1485, 208, game.time, 38, COL_BLACK, true);
+  if (game.time) textC(ctx, 1602, 208, game.time, 38, COL_BLACK, true);
   if (game.gameNo) textL(ctx, 275, 302, game.gameNo, 42, COL_BLACK, true);
   if (game.venue) {
     textL(ctx, 950, 302, game.venue, fitSize(ctx, game.venue, 38, 720, true), COL_BLACK, true);
