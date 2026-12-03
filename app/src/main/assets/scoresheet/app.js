@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.41';
-var APP_VERSION_CODE = 42;
+var APP_VERSION = '1.42';
+var APP_VERSION_CODE = 43;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -2751,16 +2751,41 @@ function voiceToMaxMin() {
   return Number(S.game && S.game.qLen) === 8 ? 8 : 10;
 }
 
+/* 文頭のチーム色（白＝Aチーム、青＝Bチームで固定）を取り出す。
+   「白の4番2点」「青 4番 ファウル」「白チーム タイムアウト」のように、
+   色のあとに「の」「チーム」「のチーム」が付いてもよい（空白は正規化で除去済み）。
+   色が無ければ null、あれば { team, rest }（rest は色を取り除いた残り）を返す */
+var VOICE_COLOR_TEAMS = { '白': 'A', 'しろ': 'A', 'シロ': 'A', '青': 'B', 'あお': 'B', 'アオ': 'B' };
+function parseVoiceColorPrefix(s) {
+  var m = s.match(/^(白|しろ|シロ|青|あお|アオ)(のチーム|チーム|の)?/);
+  if (!m) return null;
+  return { team: VOICE_COLOR_TEAMS[m[1]], rest: s.slice(m[0].length) };
+}
+/* 対象チームを切り替えたときのフィードバック（色指定・A/B指定で共通） */
+function reportVoiceTeamSwitch(heard, t) {
+  voiceStatus(heard + '対象チームをチーム' + t + '（' + teamLabel(t) + '）に切り替えました');
+}
+
 function handleVoiceCommand(rawText) {
   var heard = '音声:『' + rawText + '』→ ';
   var s = normalizeVoiceText(rawText);
   var m;
+  /* チーム色の指定：文頭に色があれば対象チームを切り替えてから、残りを通常どおり解釈する。
+     切り替えは voiceTeam に残るので、続く色なしコマンドも同じチームに記録される。
+     色だけで終わる発話は、チーム切替として扱う */
+  var cp = parseVoiceColorPrefix(s);
+  if (cp) {
+    setVoiceTeam(cp.team);
+    if (!cp.rest) { reportVoiceTeamSwitch(heard, cp.team); return; }
+    s = cp.rest;
+    heard += (cp.team === 'A' ? '白' : '青') + '（チーム' + cp.team + '）: ';
+  }
   /* チーム切替：「Aチーム」「エーチーム」「チームB」など */
   m = s.match(/([ABエービー])チーム/) || s.match(/チーム([ABエービー])/);
   if (m) {
     var nt = (m[1] === 'A' || m[1] === 'エー') ? 'A' : 'B';
     setVoiceTeam(nt);
-    voiceStatus(heard + '対象チームをチーム' + nt + '（' + teamLabel(nt) + '）に切り替えました');
+    reportVoiceTeamSwitch(heard, nt);
     return;
   }
   /* タイムアウト：「タイムアウト 6分」で経過分まで記録する。
