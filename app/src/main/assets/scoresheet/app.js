@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.43';
-var APP_VERSION_CODE = 44;
+var APP_VERSION = '1.44';
+var APP_VERSION_CODE = 45;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';

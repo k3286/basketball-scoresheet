@@ -447,8 +447,12 @@ button.practice-open {
   transform-origin: left center;
   transition: transform .7s ease-in;
 }
+/* 開く姿勢：.binder の開始姿勢と transform の関数列（rotateY→rotateX）を
+   必ず一致させること。関数列が食い違うと行列補間に落ち、途中の回転が
+   ブレる（実機報告あり）。perspective は親 .binder-wrap のものだけを
+   使う（ここにも書くと二重にかかる） */
 #binderCover.opening .binder {
-  transform: perspective(1200px) rotateY(-102deg);
+  transform: rotateY(-102deg) rotateX(0deg);
 }
 /* 裏表紙の板（いちばん後ろ） */
 .backboard {
