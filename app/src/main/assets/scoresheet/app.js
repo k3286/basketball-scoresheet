@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.44';
-var APP_VERSION_CODE = 45;
+var APP_VERSION = '1.45';
+var APP_VERSION_CODE = 46;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -3164,8 +3164,10 @@ window.onOcrError = function (code) {
 (function binderIntro() {
   var cover = document.getElementById('binderCover');
   if (!cover) return;
-  var bv = document.getElementById('binderVersion');
-  if (bv) bv.textContent = 'バージョン ' + APP_VERSION;
+  /* バージョン表記は index.html の #binderVersion に静的に書いてある。
+     以前はここで差し込んでいたが、app.js は form_b64 群の後で実行されるため
+     バージョンだけが遅れて現れ、表紙のタイトルがずれてチラついた（実機報告）。
+     APP_VERSION との一致はテスト（test_binder_version_static）で担保する。 */
   /* 表紙の絵柄は index.html の <head> 内スクリプトが描画前に抽選し、
      window.__coverVariant に入れてある（クラスも付与済み）。ここでは使うだけ。
      万一入っていない場合のみ、従来どおりここで抽選する（抽選は常に1回だけ）。 */
