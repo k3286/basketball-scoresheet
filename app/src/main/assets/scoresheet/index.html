@@ -15,26 +15,33 @@
 .cover-c .art-court { display: block; }
 .cover-d .art-ball-d { display: block; }
 .cover-rare .art-tiger { display: block; }
+.cover-crane .art-crane { display: block; }
 </style>
 <script>
 /* 起動時のバインダー表紙：絵柄の抽選はファーストペイント前にここで済ませる。
    app.js の binderIntro は window.__coverVariant を使うだけで、抽選は二度しない。
    絵柄: ダンク(a)／ボール(b)／コート(c)／ボール小(d) は「順番ローテーション」で
    必ず一巡する（完全ランダムだと、たまたま同じ絵柄ばかり続くため）。
-   レア金(rare) だけは毎回10%の抽選で割り込む。 */
+   レア絵柄だけは毎回抽選で割り込む：金の虎(rare) 3%、銀の鶴(crane) 5%。 */
 (function () {
   var COVER_QUEUE_KEY = 'basketball-scoresheet-cover-queue-v1';
+  var RARE_TIGER_RATE = 0.03; /* 金の虎 */
+  var RARE_CRANE_RATE = 0.05; /* 銀の鶴 */
+  var NORMAL_VARIANTS = ['a', 'b', 'c', 'd'];
   var variant;
-  if (Math.random() < 0.10) {
+  var roll = Math.random();
+  if (roll < RARE_TIGER_RATE) {
     variant = 'rare';
+  } else if (roll < RARE_TIGER_RATE + RARE_CRANE_RATE) {
+    variant = 'crane';
   } else {
     var queue = [];
     try {
       var qRaw = JSON.parse(localStorage.getItem(COVER_QUEUE_KEY) || '[]');
-      if (Array.isArray(qRaw)) queue = qRaw.filter(function (v) { return v === 'a' || v === 'b' || v === 'c' || v === 'd'; });
+      if (Array.isArray(qRaw)) queue = qRaw.filter(function (v) { return NORMAL_VARIANTS.indexOf(v) >= 0; });
     } catch (e) { queue = []; }
     if (!queue.length) {
-      queue = ['a', 'b', 'c', 'd'];
+      queue = NORMAL_VARIANTS.slice();
       for (var qi = queue.length - 1; qi > 0; qi--) {
         var qj = Math.floor(Math.random() * (qi + 1));
         var qt = queue[qi]; queue[qi] = queue[qj]; queue[qj] = qt;
@@ -50,7 +57,7 @@
 <body>
 
 <!-- 起動時のバインダー表紙（タップでも開く。app.js の binderIntro が外す）
-     表紙の絵柄は起動ごとにランダム（ダンク／ボール／コート／レア金）
+     表紙の絵柄は起動ごとに抽選（通常4種はローテーション、レアは金の虎3%／銀の鶴5%）
      抽選は head 内スクリプトで描画前に済み、下のスクリプトで即座に反映する -->
 <div id="binderCover">
 <script>if (window.__coverVariant) document.getElementById('binderCover').classList.add('cover-' + window.__coverVariant);</script>
@@ -96,6 +103,7 @@
   </svg>
   <img class="cover-art art-ball-d" src="cover_ball_d.svg" alt="">
   <img class="cover-art art-tiger" src="cover_tiger.svg" alt="">
+  <img class="cover-art art-crane" src="cover_crane.svg" alt="">
   <div class="binder-main">
     <div class="binder-title">バスケ<br>スコアシート</div>
     <div class="binder-version" id="binderVersion"></div>

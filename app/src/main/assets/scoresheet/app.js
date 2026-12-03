@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.42';
-var APP_VERSION_CODE = 43;
+var APP_VERSION = '1.43';
+var APP_VERSION_CODE = 44;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -3170,16 +3170,22 @@ window.onOcrError = function (code) {
      window.__coverVariant に入れてある（クラスも付与済み）。ここでは使うだけ。
      万一入っていない場合のみ、従来どおりここで抽選する（抽選は常に1回だけ）。 */
   var variant = window.__coverVariant;
-  if (variant !== 'a' && variant !== 'b' && variant !== 'c' && variant !== 'd' && variant !== 'rare') {
+  if (variant !== 'a' && variant !== 'b' && variant !== 'c' && variant !== 'd' && variant !== 'rare' && variant !== 'crane') {
     var COVER_QUEUE_KEY = 'basketball-scoresheet-cover-queue-v1';
-    if (Math.random() < 0.10) {
+    var RARE_TIGER_RATE = 0.03; /* 金の虎（index.html の抽選と同値に保つ） */
+    var RARE_CRANE_RATE = 0.05; /* 銀の鶴 */
+    var NORMAL_VARIANTS = ['a', 'b', 'c', 'd'];
+    var roll = Math.random();
+    if (roll < RARE_TIGER_RATE) {
       variant = 'rare';
+    } else if (roll < RARE_TIGER_RATE + RARE_CRANE_RATE) {
+      variant = 'crane';
     } else {
       var queue = [];
       var qRaw = readJson(COVER_QUEUE_KEY, []);
-      if (Array.isArray(qRaw)) queue = qRaw.filter(function (v) { return v === 'a' || v === 'b' || v === 'c' || v === 'd'; });
+      if (Array.isArray(qRaw)) queue = qRaw.filter(function (v) { return NORMAL_VARIANTS.indexOf(v) >= 0; });
       if (!queue.length) {
-        queue = ['a', 'b', 'c', 'd'];
+        queue = NORMAL_VARIANTS.slice();
         for (var qi = queue.length - 1; qi > 0; qi--) {
           var qj = Math.floor(Math.random() * (qi + 1));
           var qt = queue[qi]; queue[qi] = queue[qj]; queue[qj] = qt;

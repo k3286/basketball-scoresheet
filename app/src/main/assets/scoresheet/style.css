@@ -461,6 +461,9 @@ button.practice-open {
 #binderCover.cover-rare .backboard {
   background: linear-gradient(135deg, #7a5f16, #42330a 70%);
 }
+#binderCover.cover-crane .backboard {
+  background: linear-gradient(135deg, #6d7278, #3a3e42 70%);
+}
 /* 紙の束（小口）：横の縞で1枚ずつの層を表す */
 .pages {
   position: absolute; inset: 0;
@@ -496,6 +499,12 @@ button.practice-open {
     repeating-linear-gradient(90deg, rgba(120,84,10,.18) 0 2px, transparent 2px 16.66%),
     linear-gradient(140deg, #f3d27a, #d4af37 45%, #a87f1f 82%, #caa437);
 }
+#binderCover.cover-crane .binder-face {
+  background-color: #b9bdc2;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(70,76,82,.18) 0 2px, transparent 2px 16.66%),
+    linear-gradient(140deg, #e8ebee, #b9bfc5 45%, #878e95 82%, #a7adb4);
+}
 /* 背表紙：丸みのあるグラデーション＋ヒンジの溝 */
 .binder-spine {
   width: 58px; flex: none; position: relative; z-index: 3;
@@ -510,6 +519,12 @@ button.practice-open {
   background: linear-gradient(90deg,
     #4a3806 0%, #8a6a1c 26%, #c9a227 48%, #7c5f14 72%, #3d2d04 100%);
   border-right-color: rgba(58,42,0,.6);
+}
+/* 銀の鶴は背表紙も銀に揃える（リングは標準の銀のまま） */
+.cover-crane .binder-spine {
+  background: linear-gradient(90deg,
+    #2f3337 0%, #686e75 26%, #aeb5bc 48%, #767d84 72%, #26292d 100%);
+  border-right-color: rgba(30,33,36,.6);
 }
 /* 金属リング：金属グラデーションの輪＋中心の穴 */
 .binder-ring {
@@ -551,11 +566,12 @@ button.practice-open {
   display: block; width: 300px; height: 300px; right: -120px; bottom: -120px;
 }
 .cover-b .binder-credit { padding-right: 150px; }
-.cover-rare .art-tiger {
+/* レア絵柄（金の虎・銀の鶴）は全面絵＋タイトル上寄せ＋クレジットのピル表示で共通 */
+.cover-rare .art-tiger, .cover-crane .art-crane {
   display: block; inset: 0; width: 100%; height: 100%;
 }
-.cover-rare .binder-main { justify-content: flex-start; padding-top: 10vh; }
-.cover-rare .binder-credit {
+.cover-rare .binder-main, .cover-crane .binder-main { justify-content: flex-start; padding-top: 10vh; }
+.cover-rare .binder-credit, .cover-crane .binder-credit {
   color: #f5e9c9; opacity: 1; text-shadow: none;
   left: 50%; right: auto; transform: translateX(-50%);
   width: max-content; padding: 5px 16px; border-radius: 999px;
@@ -583,7 +599,7 @@ button.practice-open {
   pointer-events: none;
 }
 .cover-a .binder-main { justify-content: flex-end; padding-bottom: 17vh; }
-.cover-rare .binder-main { color: #43330a; }
+.cover-rare .binder-main, .cover-crane .binder-main { color: #43330a; }
 /* エンボス（型押し）タイトル */
 .binder-title {
   font-size: 34px; font-weight: bold; letter-spacing: 3px; line-height: 1.45;
@@ -592,11 +608,11 @@ button.practice-open {
     0 -1px 0 rgba(255,255,255,.16),
     0 0 20px rgba(0,0,0,.3);
 }
-.cover-rare .binder-title {
+.cover-rare .binder-title, .cover-crane .binder-title {
   text-shadow: 0 1px 0 rgba(255,246,200,.5), 0 -1px 1px rgba(90,64,0,.55);
 }
 .binder-version { margin-top: 20px; font-size: 16px; opacity: .85; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
-.cover-rare .binder-version { text-shadow: none; }
+.cover-rare .binder-version, .cover-crane .binder-version { text-shadow: none; }
 .binder-credit {
   position: absolute; left: 0; right: 0; bottom: 36px;
   font-size: 15px; opacity: .92; text-shadow: 0 1px 2px rgba(0,0,0,.6);
