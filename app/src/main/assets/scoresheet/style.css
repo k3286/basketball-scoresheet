@@ -561,8 +561,6 @@ button.practice-open {
   width: max-content; padding: 5px 16px; border-radius: 999px;
   background: rgba(24,15,3,.55);
 }
-.ball-body { fill: #e07b39; stroke: #4a2e1c; stroke-width: 3; }
-.ball-seam { fill: none; stroke: #4a2e1c; stroke-width: 4; }
 .cover-c .art-court {
   display: block; left: 60px; right: 8px; top: 6%; bottom: 36%;
   width: auto; height: auto;
