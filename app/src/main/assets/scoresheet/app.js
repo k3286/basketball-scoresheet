@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.46';
-var APP_VERSION_CODE = 47;
+var APP_VERSION = '1.47';
+var APP_VERSION_CODE = 48;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -2656,16 +2656,20 @@ var voiceFieldEl = null;    // dictation の入力先フィールド
 var voiceHold = false;      // 記録タブのボタンを長押し中かどうか
 var voiceListening = false; // 認識セッションが動いているかどうか
 var voiceRestartTimer = null; // 長押し中の再開タイマー
+var voiceHoldBaseCount = 0; // 長押し開始時点の記録件数（この長押しで何件入ったかの起点）
+var voiceSessionCount = 0;  // 直前に終わった長押しで記録できた件数
+var voiceSessionEndedAt = 0; // 直前の長押しが終わった時刻（終了直後の遅延エラーの判定用）
 
 var voiceToastTimer = null;
-function voiceStatus(msg) {
+function voiceStatus(msg, toastText) {
   var el = document.getElementById('voiceStatus');
   if (el) el.textContent = msg || '';
   /* 結果も失敗も大きく一瞬表示する（体育館でも見やすく）。
      小さなステータス欄だけでは、記録できなかったときに気づけないため、
-     「解釈できませんでした」等の失敗も必ずトーストで見せる */
+     「解釈できませんでした」等の失敗も必ずトーストで見せる。
+     toastText があればそれを主役としてそのまま出す（記録内容の要約用） */
   if (msg) {
-    showVoiceToast(msg.replace(/^音声:『[^』]*』→ /, ''));
+    showVoiceToast(toastText || msg.replace(/^音声:『[^』]*』→ /, ''));
   }
 }
 function showVoiceToast(text) {
@@ -2676,8 +2680,25 @@ function showVoiceToast(text) {
   if (voiceToastTimer) clearTimeout(voiceToastTimer);
   voiceToastTimer = setTimeout(function () { t.style.display = 'none'; }, 2600);
 }
+/* AndroidVoice ブリッジにメソッドがあるか（アプリ外の環境では false） */
+function voiceBridgeHas(name) {
+  return !!(window.AndroidVoice && typeof window.AndroidVoice[name] === 'function');
+}
+
+/* AndroidVoice ブリッジのメソッドを安全に呼ぶ。無い環境・例外時は false */
+function callVoiceBridge(name) {
+  if (!voiceBridgeHas(name)) return false;
+  try {
+    var args = Array.prototype.slice.call(arguments, 1);
+    window.AndroidVoice[name].apply(window.AndroidVoice, args);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function voiceAvailable() {
-  return !!(window.AndroidVoice && typeof window.AndroidVoice.startRecognition === 'function');
+  return voiceBridgeHas('startRecognition');
 }
 function teamLabel(t) {
   var team = S.teams[t];
@@ -2696,38 +2717,25 @@ function setVoiceTeam(t) {
 }
 /* 認識セッションを1回開始する（ブリッジ呼び出しのみ。状態表示は呼び出し側） */
 function callStartRecognition() {
-  try {
-    window.AndroidVoice.startRecognition();
-    voiceListening = true;
-    return true;
-  } catch (e) {
-    voiceListening = false;
-    return false;
-  }
+  voiceListening = callVoiceBridge('startRecognition');
+  return voiceListening;
 }
 
 /* 認識を止める。stopRecognition が無い環境では何もしない
    （進行中の発話は捨てられ、認識済みの結果は既に処理されている） */
 function callStopRecognition() {
   voiceListening = false;
-  try {
-    if (window.AndroidVoice && typeof window.AndroidVoice.stopRecognition === 'function') {
-      window.AndroidVoice.stopRecognition();
-    }
-  } catch (e) {}
+  callVoiceBridge('stopRecognition');
 }
 
-/* 振動フィードバック：navigator.vibrate を優先し、効かない環境では
-   ネイティブブリッジ（AndroidVoice.vibrate）に任せる */
+/* 振動フィードバック：アプリ内ではネイティブブリッジを最優先する。
+   Android WebView の navigator.vibrate は「true を返すのに実際には
+   振動しない」ことがあり、それを優先するとブリッジ側のフォールバックが
+   永遠に発動せず実機で振動しなかった（1.79/1.46 の実機報告で判明）。
+   ブリッジが無い環境（ブラウザ等）でのみ navigator.vibrate を使う */
 function voiceVibrate(ms) {
-  var done = false;
-  try { done = !!(navigator.vibrate && navigator.vibrate(ms)); } catch (e) {}
-  if (done) return;
-  try {
-    if (window.AndroidVoice && typeof window.AndroidVoice.vibrate === 'function') {
-      window.AndroidVoice.vibrate(ms);
-    }
-  } catch (e) {}
+  if (callVoiceBridge('vibrate', ms)) return;
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
 }
 
 /* 記録件数（得点＋ファウル＋タイムアウト）。音声で記録が1件入ったかの判定に使う */
@@ -2783,6 +2791,7 @@ function startVoiceHold() {
     return;
   }
   voiceHold = true;
+  voiceHoldBaseCount = voiceRecordCount();
   voiceMode = 'command';
   voiceFieldEl = null;
   setVoiceButtonHolding(true);
@@ -2794,12 +2803,27 @@ function startVoiceHold() {
   }
 }
 
+/* この長押し（継続中）で記録できた件数 */
+function voiceHoldSessionCount() {
+  return voiceRecordCount() - voiceHoldBaseCount;
+}
+
 function endVoiceHold() {
   if (!voiceHold) return;
   voiceHold = false;
   if (voiceRestartTimer) { clearTimeout(voiceRestartTimer); voiceRestartTimer = null; }
   setVoiceButtonHolding(false);
   callStopRecognition();
+  /* この長押しで記録できた件数を覚えておく。終了直後に遅れて届く
+     エラー（停止処理に伴うもの）で「認識できなかった」と誤って
+     表示しないための判定に使う */
+  voiceSessionCount = voiceHoldSessionCount();
+  voiceSessionEndedAt = Date.now();
+  /* 1件以上入った長押しは、締めに件数を出す（最後のエラー表示等で
+     成功が無かったかのように見せないため） */
+  if (voiceSessionCount > 0) {
+    voiceStatus(voiceSessionCount + '件記録しました');
+  }
 }
 
 /* 長押し中だけ、結果・エラーの後に聞き取りを再開する */
@@ -2876,6 +2900,14 @@ function reportVoiceTeamSwitch(heard, t) {
   voiceStatus(heard + '対象チームをチーム' + t + '（' + teamLabel(t) + '）に切り替えました');
 }
 
+/* 記録できたときの表示：解釈した内容の要約（「白4番 2点」の形＝
+   色名＋背番号＋内容）をトーストの主役にして大きく出す。長押し中に
+   画面をちらっと見ただけで、何が記録されたか一目で分かるようにする。
+   ステータス欄には聞き取った文＋要約＋「を記録しました」を残す */
+function voiceRecordedStatus(heard, summary) {
+  voiceStatus(heard + summary + ' を記録しました', summary);
+}
+
 function handleVoiceCommand(rawText) {
   var heard = '音声:『' + rawText + '』→ ';
   var s = normalizeVoiceText(rawText);
@@ -2913,7 +2945,7 @@ function handleVoiceCommand(rawText) {
         return;
       }
       if (addTimeout(voiceTeam, Number(tomin[1]))) {
-        voiceStatus(heard + 'チーム' + voiceTeam + 'のタイムアウト（' + tomin[1] + '分）を記録しました');
+        voiceRecordedStatus(heard, teamLabel(voiceTeam) + ' タイムアウト（経過' + tomin[1] + '分）');
       } else {
         voiceStatus(heard + '記録しませんでした');
       }
@@ -2938,7 +2970,7 @@ function handleVoiceCommand(rawText) {
     else if (s.indexOf('テクニカル') !== -1) ftype = 'T1';
     else if (s.indexOf('ディスクォリファイイング') !== -1) ftype = 'D';
     else ftype = 'P' + (fft >= 1 && fft <= 3 ? fft : '');
-    if (addFoul(voiceTeam, fi, ftype)) voiceStatus(heard + teamLabel(voiceTeam) + ' ' + m[1] + '番にファウル（' + ftype + '）を追加しました');
+    if (addFoul(voiceTeam, fi, ftype)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ファウル（' + ftype + '）');
     else voiceStatus(heard + '記録しませんでした');
     return;
   }
@@ -2947,7 +2979,7 @@ function handleVoiceCommand(rawText) {
   if (m) {
     var si = findPlayerIdxByNo(voiceTeam, Number(m[1]));
     if (si < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
-    if (addScore(voiceTeam, si, 1)) voiceStatus(heard + teamLabel(voiceTeam) + ' ' + m[1] + '番にフリースローで1点を追加しました');
+    if (addScore(voiceTeam, si, 1)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 フリースロー 1点');
     else voiceStatus(heard + '記録しませんでした');
     return;
   }
@@ -2958,7 +2990,7 @@ function handleVoiceCommand(rawText) {
     var kpts = (m[2] === 'スリー' || m[2] === 'すりー') ? 3 : 2;
     var ki = findPlayerIdxByNo(voiceTeam, Number(m[1]));
     if (ki < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
-    if (addScore(voiceTeam, ki, kpts)) voiceStatus(heard + teamLabel(voiceTeam) + ' ' + m[1] + '番に' + kpts + '点を追加しました');
+    if (addScore(voiceTeam, ki, kpts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + kpts + '点');
     else voiceStatus(heard + '記録しませんでした');
     return;
   }
@@ -2969,7 +3001,7 @@ function handleVoiceCommand(rawText) {
     if (pts < 1 || pts > 3) { voiceStatus(heard + '解釈できませんでした'); return; }
     var pi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
     if (pi < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
-    if (addScore(voiceTeam, pi, pts)) voiceStatus(heard + teamLabel(voiceTeam) + ' ' + m[1] + '番に' + pts + '点を追加しました');
+    if (addScore(voiceTeam, pi, pts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + pts + '点');
     else voiceStatus(heard + '記録しませんでした');
     return;
   }
@@ -2983,7 +3015,7 @@ function handleVoiceCommand(rawText) {
     if (bpts < 1 || bpts > 3) { voiceStatus(heard + '解釈できませんでした'); return; }
     var bi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
     if (bi < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
-    if (addScore(voiceTeam, bi, bpts)) voiceStatus(heard + teamLabel(voiceTeam) + ' ' + m[1] + '番に' + bpts + '点を追加しました');
+    if (addScore(voiceTeam, bi, bpts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + bpts + '点');
     else voiceStatus(heard + '記録しませんでした');
     return;
   }
@@ -3019,14 +3051,30 @@ window.onVoiceError = function (code) {
   var wasDictation = (voiceMode === 'dictation');
   voiceMode = 'command';
   voiceFieldEl = null;
+  var fatal = (code === -1 || code === 9 || code === -2);
   if (!wasDictation && voiceHold) {
-    if (code === -1 || code === 9 || code === -2) {
+    if (fatal) {
       /* 権限拒否・認識サービス不可は続けられないので長押しを終える */
       endVoiceHold();
+      voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
     } else {
-      /* 聞き取れなかっただけなら、押している間は聞き取りを続ける */
+      /* 聞き取れなかっただけなら、押している間は聞き取りを続ける。
+         ただし、この長押しで既に1件以上記録できていれば、失敗表示で
+         成功表示を上書きしない（成功が無かったかのように見えるため） */
       scheduleVoiceRestart();
+      if (voiceHoldSessionCount() === 0) {
+        voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
+      }
     }
+    return;
+  }
+  if (!wasDictation && voiceSessionEndedAt &&
+      (Date.now() - voiceSessionEndedAt) < 3000) {
+    /* 長押しを終えた直後に遅れて届くエラーは、認識を止めたことに
+       伴うもの（この時点で認識は動いていない）。離したことが原因の
+       エラーを「認識できなかった」と表示すると、それまでの成功が
+       無かったかのように見えるため、表示しない */
+    return;
   }
   voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
 };

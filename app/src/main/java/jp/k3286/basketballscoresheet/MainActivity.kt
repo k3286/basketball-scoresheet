@@ -283,8 +283,9 @@ class MainActivity : Activity() {
         }
 
         /**
-         * 振動フィードバック。JavaScript 側の navigator.vibrate が
-         * 効かない環境向けに、長押し開始時と記録成功時に使う。
+         * 振動フィードバック。navigator.vibrate は Android WebView では
+         * true を返すのに実際には振動しないことがあるため、アプリ内では
+         * JavaScript 側から常にこちらを使う（長押し開始時と記録成功時）。
          */
         @JavascriptInterface
         fun vibrate(ms: Long) {
