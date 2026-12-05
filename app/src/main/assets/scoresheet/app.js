@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.47';
-var APP_VERSION_CODE = 48;
+var APP_VERSION = '1.48';
+var APP_VERSION_CODE = 49;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -2647,18 +2647,18 @@ function openExternal(url) {
 /* ---------- 音声入力（AndroidVoice ブリッジ） ----------
    ネイティブ側（MainActivity の VoiceBridge）が SpeechRecognizer で
    取得したテキストを window.onVoiceResult / window.onVoiceError で受け取る。
-   記録タブのボタンは長押し式（押している間だけ聞き取りを続け、ひと言
-   ごとに再開する）。各入力欄の横のマイクは dictation（タップ1回・
-   ひと言のみ）を行う。 */
+   記録タブのボタンはトグル式（タップで聞き取り開始、もう一度タップで
+   終了。聞き取り中はひと言ごとに再開して連続入力できる）。各入力欄の
+   横のマイクは dictation（タップ1回・ひと言のみ）を行う。 */
 var voiceTeam = 'A';        // 音声コマンドの対象チーム
 var voiceMode = 'command';  // 'command' | 'dictation'
 var voiceFieldEl = null;    // dictation の入力先フィールド
-var voiceHold = false;      // 記録タブのボタンを長押し中かどうか
+var voiceSessionOn = false; // 記録タブのボタンで聞き取り中かどうか
 var voiceListening = false; // 認識セッションが動いているかどうか
-var voiceRestartTimer = null; // 長押し中の再開タイマー
-var voiceHoldBaseCount = 0; // 長押し開始時点の記録件数（この長押しで何件入ったかの起点）
-var voiceSessionCount = 0;  // 直前に終わった長押しで記録できた件数
-var voiceSessionEndedAt = 0; // 直前の長押しが終わった時刻（終了直後の遅延エラーの判定用）
+var voiceRestartTimer = null; // 聞き取り中の再開タイマー
+var voiceSessionBaseCount = 0; // 聞き取り開始時点の記録件数（この聞き取りで何件入ったかの起点）
+var voiceLastSessionCount = 0; // 直前に終わった聞き取りで記録できた件数
+var voiceSessionEndedAt = 0; // 直前の聞き取りが終わった時刻（終了直後の遅延エラーの判定用）
 
 var voiceToastTimer = null;
 function voiceStatus(msg, toastText) {
@@ -2754,86 +2754,97 @@ function voiceErrorMessage(code) {
   return '音声認識できませんでした';
 }
 
-/* dictation 用：タップ1回でひと言だけ聞き取る */
-function startVoice(mode) {
+/* dictation 用（入力欄横の小さいマイク）：タップ1回でひと言だけ聞き取る */
+function startVoice() {
   if (!voiceAvailable()) {
     voiceStatus('音声入力はこの環境では使えません（Androidアプリで開いてください）');
     return;
   }
-  voiceMode = mode;
-  voiceStatus(mode === 'dictation'
-    ? '音声入力中…話してください'
-    : '音声入力中…「4番 2点」のように話してください');
+  voiceMode = 'dictation';
+  voiceStatus('音声入力中…話してください');
   if (!callStartRecognition()) {
     voiceStatus('音声入力を開始できませんでした');
   }
 }
 
-/* ---------- 記録タブの長押し音声入力 ----------
-   ボタンを押している間だけ聞き取りを続け、ひと言認識するたびに
-   自動で再開するので、続けて何件も入れられる。離す（または指が
-   ボタンから外れる）と終了する。 */
+/* ---------- 記録タブのトグル式音声入力 ----------
+   ボタンをタップすると聞き取りを始め、もう一度タップすると終了する。
+   聞き取り中は、ひと言認識するたびに自動で再開するので、続けて
+   何件も入れられる（旧・長押し式は実機で「難しい操作」との声があり、
+   2026-12-06 にトグル式へ変更した）。 */
 var VOICE_RESTART_MS = 150;  // 結果・エラー処理の後に再開するまでの間隔
 var voiceBtnLabel = null;    // ボタンの通常時の表示（復元用）
 
-function setVoiceButtonHolding(on) {
+function setVoiceButtonListening(on) {
   var btn = document.getElementById('btnVoice');
   if (!btn) return;
   if (voiceBtnLabel === null) voiceBtnLabel = btn.textContent;
-  btn.classList.toggle('holding', on);
-  btn.textContent = on ? '聞き取り中…離すと終了' : voiceBtnLabel;
+  btn.classList.toggle('listening', on);
+  if (on) {
+    /* 先頭の ● は CSS アニメーションで点滅させる（.rec-dot） */
+    btn.innerHTML = '<span class="rec-dot">●</span> 聞き取り中…タップで終了';
+  } else {
+    btn.textContent = voiceBtnLabel;
+  }
 }
 
-function startVoiceHold() {
-  if (voiceHold) return;
+/* ボタンのタップで開始／終了を切り替える */
+function toggleVoiceSession() {
+  if (voiceSessionOn) endVoiceSession();
+  else startVoiceSession();
+}
+
+function startVoiceSession() {
+  if (voiceSessionOn) return;
   if (!voiceAvailable()) {
     voiceStatus('音声入力はこの環境では使えません（Androidアプリで開いてください）');
     return;
   }
-  voiceHold = true;
-  voiceHoldBaseCount = voiceRecordCount();
+  voiceSessionOn = true;
+  voiceSessionBaseCount = voiceRecordCount();
   voiceMode = 'command';
   voiceFieldEl = null;
-  setVoiceButtonHolding(true);
+  setVoiceButtonListening(true);
   voiceVibrate(30);
   voiceStatus('音声入力中…「4番 2点」のように話してください');
   if (!callStartRecognition()) {
-    endVoiceHold();
+    endVoiceSession();
     voiceStatus('音声入力を開始できませんでした');
   }
 }
 
-/* この長押し（継続中）で記録できた件数 */
-function voiceHoldSessionCount() {
-  return voiceRecordCount() - voiceHoldBaseCount;
+/* この聞き取り（継続中）で記録できた件数。
+   聞き取り中の「取り消し」で開始前の件数を下回ることがあるため 0 未満にしない */
+function voiceSessionRecordCount() {
+  return Math.max(0, voiceRecordCount() - voiceSessionBaseCount);
 }
 
-function endVoiceHold() {
-  if (!voiceHold) return;
-  voiceHold = false;
+function endVoiceSession() {
+  if (!voiceSessionOn) return;
+  voiceSessionOn = false;
   if (voiceRestartTimer) { clearTimeout(voiceRestartTimer); voiceRestartTimer = null; }
-  setVoiceButtonHolding(false);
+  setVoiceButtonListening(false);
   callStopRecognition();
-  /* この長押しで記録できた件数を覚えておく。終了直後に遅れて届く
+  /* この聞き取りで記録できた件数を覚えておく。終了直後に遅れて届く
      エラー（停止処理に伴うもの）で「認識できなかった」と誤って
      表示しないための判定に使う */
-  voiceSessionCount = voiceHoldSessionCount();
+  voiceLastSessionCount = voiceSessionRecordCount();
   voiceSessionEndedAt = Date.now();
-  /* 1件以上入った長押しは、締めに件数を出す（最後のエラー表示等で
+  /* 1件以上入った聞き取りは、締めに件数を出す（最後のエラー表示等で
      成功が無かったかのように見せないため） */
-  if (voiceSessionCount > 0) {
-    voiceStatus(voiceSessionCount + '件記録しました');
+  if (voiceLastSessionCount > 0) {
+    voiceStatus(voiceLastSessionCount + '件記録しました');
   }
 }
 
-/* 長押し中だけ、結果・エラーの後に聞き取りを再開する */
+/* 聞き取り中だけ、結果・エラーの後に聞き取りを再開する */
 function scheduleVoiceRestart() {
-  if (!voiceHold || voiceRestartTimer) return;
+  if (!voiceSessionOn || voiceRestartTimer) return;
   voiceRestartTimer = setTimeout(function () {
     voiceRestartTimer = null;
-    if (!voiceHold) return;
+    if (!voiceSessionOn) return;
     if (!callStartRecognition()) {
-      endVoiceHold();
+      endVoiceSession();
       voiceStatus('音声入力を開始できませんでした');
     }
   }, VOICE_RESTART_MS);
@@ -2901,17 +2912,41 @@ function reportVoiceTeamSwitch(heard, t) {
 }
 
 /* 記録できたときの表示：解釈した内容の要約（「白4番 2点」の形＝
-   色名＋背番号＋内容）をトーストの主役にして大きく出す。長押し中に
+   色名＋背番号＋内容）をトーストの主役にして大きく出す。聞き取り中に
    画面をちらっと見ただけで、何が記録されたか一目で分かるようにする。
    ステータス欄には聞き取った文＋要約＋「を記録しました」を残す */
 function voiceRecordedStatus(heard, summary) {
   voiceStatus(heard + summary + ' を記録しました', summary);
 }
 
+/* 取り消しコマンドの言葉（正規化後の文全体がこのどれかと一致したときだけ
+   取り消す。「取り消し」を含むだけの別の発話では取り消さない） */
+var VOICE_UNDO_WORDS = ['取り消し', 'とりけし', 'トリケシ', '取り消して', 'とりけして',
+  'キャンセル', 'きゃんせる'];
+
+/* 取り消しコマンド用：直前の記録を1件だけ元に戻す。
+   既存の undo()（「元に戻す」ボタンと同じ）を使う。取り消せたら振動して true */
+function voiceUndoLastRecord() {
+  if (typeof undo !== 'function' || !(S.history || []).length) return false;
+  undo();
+  voiceVibrate(20);
+  return true;
+}
+
 function handleVoiceCommand(rawText) {
   var heard = '音声:『' + rawText + '』→ ';
   var s = normalizeVoiceText(rawText);
   var m;
+  /* 取り消しコマンド：「取り消し」「キャンセル」とだけ言ったら、
+     直前の記録を1件取り消す（間違えたときに言い直せるように） */
+  if (VOICE_UNDO_WORDS.indexOf(s) !== -1) {
+    if (voiceUndoLastRecord()) {
+      voiceStatus(heard + '直前の記録を取り消しました', '取り消しました');
+    } else {
+      voiceStatus(heard + '取り消せる記録がありません');
+    }
+    return;
+  }
   /* チーム色の指定：文頭に色があれば対象チームを切り替えてから、残りを通常どおり解釈する。
      切り替えは voiceTeam に残るので、続く色なしコマンドも同じチームに記録される。
      色だけで終わる発話は、チーム切替として扱う */
@@ -2941,7 +2976,7 @@ function handleVoiceCommand(rawText) {
     if (tomin) {
       var maxVoiceMin = voiceToMaxMin();
       if (Number(tomin[1]) > maxVoiceMin) {
-        voiceStatus(heard + 'タイムアウトの経過分は' + maxVoiceMin + '分までです（' + tomin[1] + '分は記録しませんでした）');
+        voiceStatus(heard + '経過' + tomin[1] + '分は上限（' + maxVoiceMin + '分）を超えるため、タイムアウトを記録しませんでした');
         return;
       }
       if (addTimeout(voiceTeam, Number(tomin[1]))) {
@@ -3032,7 +3067,7 @@ window.onVoiceResult = function (text) {
       el.value = text;
       // 既存の保存ハンドラ（oninput / 委譲リスナー）を発火させる
       el.dispatchEvent(new Event('input', { bubbles: true }));
-      voiceStatus('音声入力：『' + text + '』を入力しました');
+      voiceStatus('音声:『' + text + '』を入力しました');
     } else {
       voiceStatus('入力先の欄が見つかりませんでした');
     }
@@ -3043,7 +3078,7 @@ window.onVoiceResult = function (text) {
   /* 記録が1件入ったときだけ小さく振動させる
      （解釈できなかった・記録されなかった場合は振動しない） */
   if (voiceRecordCount() > before) voiceVibrate(20);
-  /* 長押し中なら、続けて話せるよう聞き取りを再開する */
+  /* 聞き取り中なら、続けて話せるよう聞き取りを再開する */
   scheduleVoiceRestart();
 };
 window.onVoiceError = function (code) {
@@ -3052,17 +3087,17 @@ window.onVoiceError = function (code) {
   voiceMode = 'command';
   voiceFieldEl = null;
   var fatal = (code === -1 || code === 9 || code === -2);
-  if (!wasDictation && voiceHold) {
+  if (!wasDictation && voiceSessionOn) {
     if (fatal) {
-      /* 権限拒否・認識サービス不可は続けられないので長押しを終える */
-      endVoiceHold();
+      /* 権限拒否・認識サービス不可は続けられないので聞き取りを終える */
+      endVoiceSession();
       voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
     } else {
-      /* 聞き取れなかっただけなら、押している間は聞き取りを続ける。
-         ただし、この長押しで既に1件以上記録できていれば、失敗表示で
+      /* 聞き取れなかっただけなら、聞き取りは続ける。
+         ただし、この聞き取りで既に1件以上記録できていれば、失敗表示で
          成功表示を上書きしない（成功が無かったかのように見えるため） */
       scheduleVoiceRestart();
-      if (voiceHoldSessionCount() === 0) {
+      if (voiceSessionRecordCount() === 0) {
         voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
       }
     }
@@ -3070,8 +3105,8 @@ window.onVoiceError = function (code) {
   }
   if (!wasDictation && voiceSessionEndedAt &&
       (Date.now() - voiceSessionEndedAt) < 3000) {
-    /* 長押しを終えた直後に遅れて届くエラーは、認識を止めたことに
-       伴うもの（この時点で認識は動いていない）。離したことが原因の
+    /* 聞き取りを終えた直後に遅れて届くエラーは、認識を止めたことに
+       伴うもの（この時点で認識は動いていない）。終了操作が原因の
        エラーを「認識できなかった」と表示すると、それまでの成功が
        無かったかのように見えるため、表示しない */
     return;
@@ -3079,27 +3114,12 @@ window.onVoiceError = function (code) {
   voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
 };
 
-/* 記録タブの音声ボタンは長押し式：押した瞬間に開始し、離す・指が
-   ボタンから外れる・操作がキャンセルされる、のいずれかで終了する。
-   スクロールや長押しメニューは CSS（touch-action 等）とここで抑止する */
+/* 記録タブの音声ボタンはトグル式：タップで聞き取り開始、もう一度
+   タップで終了する */
 (function () {
   var btn = document.getElementById('btnVoice');
   if (!btn) return;
-  btn.addEventListener('pointerdown', function (e) {
-    e.preventDefault();
-    startVoiceHold();
-  });
-  btn.addEventListener('pointermove', function (e) {
-    if (!voiceHold) return;
-    var r = btn.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right ||
-        e.clientY < r.top || e.clientY > r.bottom) {
-      endVoiceHold();
-    }
-  });
-  window.addEventListener('pointerup', function () { endVoiceHold(); });
-  window.addEventListener('pointercancel', function () { endVoiceHold(); });
-  btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  btn.addEventListener('click', function () { toggleVoiceSession(); });
 })();
 document.getElementById('voiceTeamA').addEventListener('click', function () { setVoiceTeam('A'); });
 document.getElementById('voiceTeamB').addEventListener('click', function () { setVoiceTeam('B'); });
@@ -3112,7 +3132,7 @@ document.addEventListener('click', function (e) {
   var input = scope ? scope.querySelector('input') : null;
   if (!input) { voiceStatus('入力先の欄が見つかりませんでした'); return; }
   voiceFieldEl = input;
-  startVoice('dictation');
+  startVoice();
 });
 
 /* ---------- メンバー表のOCR取り込み（AndroidOcr ブリッジ） ----------
@@ -3198,7 +3218,7 @@ function ocrParseRow(cells) {
 function openOcrSource(team) {
   ocrTeam = team;
   if (!ocrAvailable()) {
-    voiceStatus('メンバー表の取り込みはAndroidアプリで使えます');
+    voiceStatus('メンバー表の取り込みはこの環境では使えません（Androidアプリで開いてください）');
     return;
   }
   document.getElementById('ocrSourceTitle').textContent =
@@ -3320,7 +3340,7 @@ window.onOcrResult = function (json) {
   try { data = JSON.parse(json); } catch (e) { data = null; }
   var lines = (data && data.lines) || [];
   if (!lines.length) {
-    voiceStatus('メンバー表から文字を読み取れませんでした');
+    voiceStatus('メンバー表の文字を読み取れませんでした');
     return;
   }
   var rows = [], raw = [];
@@ -3340,7 +3360,7 @@ window.onOcrError = function (code) {
   var msg;
   if (code === 2) msg = '画像を開けませんでした';
   else if (code === 4) msg = 'カメラ／写真のアプリが見つかりませんでした';
-  else msg = '文字を読み取れませんでした。明るい場所で、表がまっすぐ写るように撮り直してください';
+  else msg = 'メンバー表の文字を読み取れませんでした。明るい場所で、表がまっすぐ写るように撮り直してください';
   voiceStatus(msg + '（エラー ' + code + '）');
 };
 

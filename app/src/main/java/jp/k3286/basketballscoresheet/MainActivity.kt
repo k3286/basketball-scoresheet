@@ -234,7 +234,7 @@ class MainActivity : Activity() {
      * Android 標準の音声認識（SpeechRecognizer）で日本語の発話を取得し、
      * 結果を window.onVoiceResult(text) / window.onVoiceError(code) で返す。
      * WebView 単体では音声認識が動かないためのネイティブブリッジ。
-     * 記録タブの長押し式に合わせて、停止（stopRecognition）と
+     * 記録タブのトグル式音声入力に合わせて、停止（stopRecognition）と
      * 振動フィードバック（vibrate）も提供する。
      *
      * 権限要求はプロジェクトに androidx が無いため、framework の
@@ -271,7 +271,7 @@ class MainActivity : Activity() {
         }
 
         /**
-         * JavaScript 側から認識を止める（記録タブで長押しを離したとき）。
+         * JavaScript 側から認識を止める（記録タブで聞き取りを終了したとき）。
          * 認識済みの結果は既に JS へ渡っている前提で、進行中の発話は破棄する。
          */
         @JavascriptInterface
@@ -285,7 +285,7 @@ class MainActivity : Activity() {
         /**
          * 振動フィードバック。navigator.vibrate は Android WebView では
          * true を返すのに実際には振動しないことがあるため、アプリ内では
-         * JavaScript 側から常にこちらを使う（長押し開始時と記録成功時）。
+         * JavaScript 側から常にこちらを使う（聞き取り開始時と記録成功時）。
          */
         @JavascriptInterface
         fun vibrate(ms: Long) {
