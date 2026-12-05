@@ -16,6 +16,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -232,6 +234,8 @@ class MainActivity : Activity() {
      * Android 標準の音声認識（SpeechRecognizer）で日本語の発話を取得し、
      * 結果を window.onVoiceResult(text) / window.onVoiceError(code) で返す。
      * WebView 単体では音声認識が動かないためのネイティブブリッジ。
+     * 記録タブの長押し式に合わせて、停止（stopRecognition）と
+     * 振動フィードバック（vibrate）も提供する。
      *
      * 権限要求はプロジェクトに androidx が無いため、framework の
      * Activity.requestPermissions（API 23+、minSdk 26 なので問題なし）を使う。
@@ -263,6 +267,40 @@ class MainActivity : Activity() {
                         REQUEST_RECORD_AUDIO
                     )
                 }
+            }
+        }
+
+        /**
+         * JavaScript 側から認識を止める（記録タブで長押しを離したとき）。
+         * 認識済みの結果は既に JS へ渡っている前提で、進行中の発話は破棄する。
+         */
+        @JavascriptInterface
+        fun stopRecognition() {
+            val activity = context as? Activity ?: return
+            activity.runOnUiThread {
+                destroyRecognizer()
+            }
+        }
+
+        /**
+         * 振動フィードバック。JavaScript 側の navigator.vibrate が
+         * 効かない環境向けに、長押し開始時と記録成功時に使う。
+         */
+        @JavascriptInterface
+        fun vibrate(ms: Long) {
+            try {
+                val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    ?: return
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(
+                        VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(ms)
+                }
+            } catch (e: Exception) {
+                // 振動できない端末では何もしない
             }
         }
 

@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.45</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.46</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -207,6 +207,7 @@
     </div>
     <button type="button" id="btnRecordHelp" class="help-toggle">説明を表示 ▽</button>
     <div id="recordHelp" style="display:none">
+      <p class="hint">「🎤 音声入力」ボタンは長押し式です。押している間だけ聞き取り、離すと止まります。押している間は「4番 2点」「7番 ファウル」のように区切って話すと、続けて記録できます。記録が入ると小さく振動します。</p>
       <p class="hint">音声コマンド例：「4番 2点」「白の4番 2点」「7番 フリースロー」「5番 ファウル 2本」「5番 アンスポ 2本」「5番 テクニカル」「Bチーム」「タイムアウト 6分」。チームは色（白＝Aチーム、青＝Bチーム）でも指定できます。間違えたら「元に戻す」で取り消せます。</p>
       <p class="hint">「出場」ボタンはタップで付け外しできます（スコアシートの Player in の印）。得点・ファウルを記録した選手は自動で出場扱いになります。</p>
     </div>

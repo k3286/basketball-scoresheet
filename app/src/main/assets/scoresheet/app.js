@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.45';
-var APP_VERSION_CODE = 46;
+var APP_VERSION = '1.46';
+var APP_VERSION_CODE = 47;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -2647,10 +2647,15 @@ function openExternal(url) {
 /* ---------- 音声入力（AndroidVoice ブリッジ） ----------
    ネイティブ側（MainActivity の VoiceBridge）が SpeechRecognizer で
    取得したテキストを window.onVoiceResult / window.onVoiceError で受け取る。
-   記録タブではコマンド解釈、各入力欄の横のマイクでは dictation を行う。 */
+   記録タブのボタンは長押し式（押している間だけ聞き取りを続け、ひと言
+   ごとに再開する）。各入力欄の横のマイクは dictation（タップ1回・
+   ひと言のみ）を行う。 */
 var voiceTeam = 'A';        // 音声コマンドの対象チーム
 var voiceMode = 'command';  // 'command' | 'dictation'
 var voiceFieldEl = null;    // dictation の入力先フィールド
+var voiceHold = false;      // 記録タブのボタンを長押し中かどうか
+var voiceListening = false; // 認識セッションが動いているかどうか
+var voiceRestartTimer = null; // 長押し中の再開タイマー
 
 var voiceToastTimer = null;
 function voiceStatus(msg) {
@@ -2689,6 +2694,59 @@ function setVoiceTeam(t) {
   var lbl = document.getElementById('voiceTeamLabel');
   if (lbl) lbl.textContent = 'チーム' + t + '（' + teamLabel(t) + '）';
 }
+/* 認識セッションを1回開始する（ブリッジ呼び出しのみ。状態表示は呼び出し側） */
+function callStartRecognition() {
+  try {
+    window.AndroidVoice.startRecognition();
+    voiceListening = true;
+    return true;
+  } catch (e) {
+    voiceListening = false;
+    return false;
+  }
+}
+
+/* 認識を止める。stopRecognition が無い環境では何もしない
+   （進行中の発話は捨てられ、認識済みの結果は既に処理されている） */
+function callStopRecognition() {
+  voiceListening = false;
+  try {
+    if (window.AndroidVoice && typeof window.AndroidVoice.stopRecognition === 'function') {
+      window.AndroidVoice.stopRecognition();
+    }
+  } catch (e) {}
+}
+
+/* 振動フィードバック：navigator.vibrate を優先し、効かない環境では
+   ネイティブブリッジ（AndroidVoice.vibrate）に任せる */
+function voiceVibrate(ms) {
+  var done = false;
+  try { done = !!(navigator.vibrate && navigator.vibrate(ms)); } catch (e) {}
+  if (done) return;
+  try {
+    if (window.AndroidVoice && typeof window.AndroidVoice.vibrate === 'function') {
+      window.AndroidVoice.vibrate(ms);
+    }
+  } catch (e) {}
+}
+
+/* 記録件数（得点＋ファウル＋タイムアウト）。音声で記録が1件入ったかの判定に使う */
+function voiceRecordCount() {
+  var n = (S.events || []).length + (S.fouls || []).length;
+  ['A', 'B'].forEach(function (t) {
+    var byQ = (S.timeouts || {})[t] || {};
+    Object.keys(byQ).forEach(function (q) { n += (byQ[q] || []).length; });
+  });
+  return n;
+}
+
+function voiceErrorMessage(code) {
+  if (code === -1 || code === 9) return 'マイクの使用が許可されていません。端末の設定で許可してください';
+  if (code === -2) return '音声認識サービスが利用できません';
+  return '音声認識できませんでした';
+}
+
+/* dictation 用：タップ1回でひと言だけ聞き取る */
 function startVoice(mode) {
   if (!voiceAvailable()) {
     voiceStatus('音声入力はこの環境では使えません（Androidアプリで開いてください）');
@@ -2698,11 +2756,63 @@ function startVoice(mode) {
   voiceStatus(mode === 'dictation'
     ? '音声入力中…話してください'
     : '音声入力中…「4番 2点」のように話してください');
-  try {
-    window.AndroidVoice.startRecognition();
-  } catch (e) {
+  if (!callStartRecognition()) {
     voiceStatus('音声入力を開始できませんでした');
   }
+}
+
+/* ---------- 記録タブの長押し音声入力 ----------
+   ボタンを押している間だけ聞き取りを続け、ひと言認識するたびに
+   自動で再開するので、続けて何件も入れられる。離す（または指が
+   ボタンから外れる）と終了する。 */
+var VOICE_RESTART_MS = 150;  // 結果・エラー処理の後に再開するまでの間隔
+var voiceBtnLabel = null;    // ボタンの通常時の表示（復元用）
+
+function setVoiceButtonHolding(on) {
+  var btn = document.getElementById('btnVoice');
+  if (!btn) return;
+  if (voiceBtnLabel === null) voiceBtnLabel = btn.textContent;
+  btn.classList.toggle('holding', on);
+  btn.textContent = on ? '聞き取り中…離すと終了' : voiceBtnLabel;
+}
+
+function startVoiceHold() {
+  if (voiceHold) return;
+  if (!voiceAvailable()) {
+    voiceStatus('音声入力はこの環境では使えません（Androidアプリで開いてください）');
+    return;
+  }
+  voiceHold = true;
+  voiceMode = 'command';
+  voiceFieldEl = null;
+  setVoiceButtonHolding(true);
+  voiceVibrate(30);
+  voiceStatus('音声入力中…「4番 2点」のように話してください');
+  if (!callStartRecognition()) {
+    endVoiceHold();
+    voiceStatus('音声入力を開始できませんでした');
+  }
+}
+
+function endVoiceHold() {
+  if (!voiceHold) return;
+  voiceHold = false;
+  if (voiceRestartTimer) { clearTimeout(voiceRestartTimer); voiceRestartTimer = null; }
+  setVoiceButtonHolding(false);
+  callStopRecognition();
+}
+
+/* 長押し中だけ、結果・エラーの後に聞き取りを再開する */
+function scheduleVoiceRestart() {
+  if (!voiceHold || voiceRestartTimer) return;
+  voiceRestartTimer = setTimeout(function () {
+    voiceRestartTimer = null;
+    if (!voiceHold) return;
+    if (!callStartRecognition()) {
+      endVoiceHold();
+      voiceStatus('音声入力を開始できませんでした');
+    }
+  }, VOICE_RESTART_MS);
 }
 
 /* 全角→半角、漢数字→数字に正規化し、空白と句読点を除く */
@@ -2881,6 +2991,7 @@ function handleVoiceCommand(rawText) {
 }
 
 window.onVoiceResult = function (text) {
+  voiceListening = false;
   if (voiceMode === 'dictation') {
     var el = voiceFieldEl;
     voiceMode = 'command';
@@ -2895,26 +3006,53 @@ window.onVoiceResult = function (text) {
     }
     return;
   }
+  var before = voiceRecordCount();
   handleVoiceCommand(text);
+  /* 記録が1件入ったときだけ小さく振動させる
+     （解釈できなかった・記録されなかった場合は振動しない） */
+  if (voiceRecordCount() > before) voiceVibrate(20);
+  /* 長押し中なら、続けて話せるよう聞き取りを再開する */
+  scheduleVoiceRestart();
 };
 window.onVoiceError = function (code) {
+  voiceListening = false;
+  var wasDictation = (voiceMode === 'dictation');
   voiceMode = 'command';
   voiceFieldEl = null;
-  var msg;
-  if (code === -1 || code === 9) {
-    msg = 'マイクの使用が許可されていません。端末の設定で許可してください';
-  } else if (code === -2) {
-    msg = '音声認識サービスが利用できません';
-  } else {
-    msg = '音声認識できませんでした';
+  if (!wasDictation && voiceHold) {
+    if (code === -1 || code === 9 || code === -2) {
+      /* 権限拒否・認識サービス不可は続けられないので長押しを終える */
+      endVoiceHold();
+    } else {
+      /* 聞き取れなかっただけなら、押している間は聞き取りを続ける */
+      scheduleVoiceRestart();
+    }
   }
-  voiceStatus(msg + '（エラー ' + code + '）');
+  voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
 };
 
-document.getElementById('btnVoice').addEventListener('click', function () {
-  voiceFieldEl = null;
-  startVoice('command');
-});
+/* 記録タブの音声ボタンは長押し式：押した瞬間に開始し、離す・指が
+   ボタンから外れる・操作がキャンセルされる、のいずれかで終了する。
+   スクロールや長押しメニューは CSS（touch-action 等）とここで抑止する */
+(function () {
+  var btn = document.getElementById('btnVoice');
+  if (!btn) return;
+  btn.addEventListener('pointerdown', function (e) {
+    e.preventDefault();
+    startVoiceHold();
+  });
+  btn.addEventListener('pointermove', function (e) {
+    if (!voiceHold) return;
+    var r = btn.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right ||
+        e.clientY < r.top || e.clientY > r.bottom) {
+      endVoiceHold();
+    }
+  });
+  window.addEventListener('pointerup', function () { endVoiceHold(); });
+  window.addEventListener('pointercancel', function () { endVoiceHold(); });
+  btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+})();
 document.getElementById('voiceTeamA').addEventListener('click', function () { setVoiceTeam('A'); });
 document.getElementById('voiceTeamB').addEventListener('click', function () { setVoiceTeam('B'); });
 /* 各入力欄の横のマイクボタン（dictation）：同じ label / td / row 内の最初の input を入力先にする */

@@ -4,6 +4,9 @@
     <!-- 音声入力（SpeechRecognizer）用 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- 音声入力の長押しフィードバック（振動）用 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- 新しい版があるか確認する（バージョン情報ファイルの取得のみ。個人データは送信しない） -->
     <uses-permission android:name="android.permission.INTERNET" />
 
