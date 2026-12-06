@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.48';
-var APP_VERSION_CODE = 49;
+var APP_VERSION = '1.49';
+var APP_VERSION_CODE = 50;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -2659,14 +2659,17 @@ var voiceRestartTimer = null; // 聞き取り中の再開タイマー
 var voiceSessionBaseCount = 0; // 聞き取り開始時点の記録件数（この聞き取りで何件入ったかの起点）
 var voiceLastSessionCount = 0; // 直前に終わった聞き取りで記録できた件数
 var voiceSessionEndedAt = 0; // 直前の聞き取りが終わった時刻（終了直後の遅延エラーの判定用）
+var voiceSessionFailed = false; // この聞き取りで解釈・記録できなかった発話や認識エラーがあったか
+var voiceSessionErrorCode = null; // この聞き取りで最後に起きた認識エラーのコード（終了時の締め表示用）
 
 var voiceToastTimer = null;
 function voiceStatus(msg, toastText) {
   var el = document.getElementById('voiceStatus');
   if (el) el.textContent = msg || '';
   /* 結果も失敗も大きく一瞬表示する（体育館でも見やすく）。
-     小さなステータス欄だけでは、記録できなかったときに気づけないため、
-     「解釈できませんでした」等の失敗も必ずトーストで見せる。
+     小さなステータス欄だけでは、記録できなかったときに気づけない。
+     ただし聞き取りセッション中の発話ごとの失敗は、頻繁に出ると
+     うるさいため voiceFailStatus 側で抑える（終了時にまとめて知らせる）。
      toastText があればそれを主役としてそのまま出す（記録内容の要約用） */
   if (msg) {
     showVoiceToast(toastText || msg.replace(/^音声:『[^』]*』→ /, ''));
@@ -2738,6 +2741,14 @@ function voiceVibrate(ms) {
   try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
 }
 
+/* 記録が入ったときの振動：短い2連パルスにする。20ms の単発では
+   実機で気づけなかった（1.48 の実機報告）ため、開始時の単発（50ms）と
+   区別できる形で、確実に気づける強さにした */
+function voiceVibrateRecorded() {
+  voiceVibrate(40);
+  setTimeout(function () { voiceVibrate(40); }, 130);
+}
+
 /* 記録件数（得点＋ファウル＋タイムアウト）。音声で記録が1件入ったかの判定に使う */
 function voiceRecordCount() {
   var n = (S.events || []).length + (S.fouls || []).length;
@@ -2802,10 +2813,12 @@ function startVoiceSession() {
   }
   voiceSessionOn = true;
   voiceSessionBaseCount = voiceRecordCount();
+  voiceSessionFailed = false;
+  voiceSessionErrorCode = null;
   voiceMode = 'command';
   voiceFieldEl = null;
   setVoiceButtonListening(true);
-  voiceVibrate(30);
+  voiceVibrate(50);
   voiceStatus('音声入力中…「4番 2点」のように話してください');
   if (!callStartRecognition()) {
     endVoiceSession();
@@ -2834,6 +2847,13 @@ function endVoiceSession() {
      成功が無かったかのように見せないため） */
   if (voiceLastSessionCount > 0) {
     voiceStatus(voiceLastSessionCount + '件記録しました');
+  } else if (voiceSessionFailed) {
+    /* 記録ゼロで、解釈できない発話や認識エラーがあった聞き取りは、
+       最後に1回だけまとめて知らせる（セッション中は失敗表示を
+       出さない代わり。何も話さなかった聞き取りでは出さない） */
+    voiceStatus(voiceSessionErrorCode != null
+      ? voiceErrorMessage(voiceSessionErrorCode) + '（エラー ' + voiceSessionErrorCode + '）'
+      : '音声認識できませんでした');
   }
 }
 
@@ -2929,8 +2949,22 @@ var VOICE_UNDO_WORDS = ['取り消し', 'とりけし', 'トリケシ', '取り�
 function voiceUndoLastRecord() {
   if (typeof undo !== 'function' || !(S.history || []).length) return false;
   undo();
-  voiceVibrate(20);
+  voiceVibrate(40);
   return true;
+}
+
+/* 発話が記録に結びつかなかったときの失敗表示。
+   聞き取りセッション中は出さない：解釈できない発話や言い間違いのたびに
+   大きく表示されると、体育館では頻繁でうるさいという実機の声があった
+   （2026-12-06）。セッション中は無言で飛ばして聞き取りを続け、失敗が
+   あったことだけ覚えておき、終了時に記録が0件だった場合に限り
+   endVoiceSession が最後に1回だけまとめて知らせる。
+   セッション外（終了直後に遅れて届いた結果など）では従来どおり表示する。
+   取り消しコマンドへの応答やチーム切替の表示は「失敗」ではないので、
+   この関数を通さず voiceStatus でそのまま出す */
+function voiceFailStatus(msg) {
+  if (voiceSessionOn) { voiceSessionFailed = true; return; }
+  voiceStatus(msg);
 }
 
 function handleVoiceCommand(rawText) {
@@ -2969,20 +3003,20 @@ function handleVoiceCommand(rawText) {
      分が無い場合は経過分ピッカーを開く（前半2回・後半3回・延長3枠まで） */
   if (s.indexOf('タイムアウト') !== -1) {
     if (timeoutTaken(voiceTeam, S.quarter)) {
-      voiceStatus(heard + 'チーム' + voiceTeam + 'は、この区分のタイムアウトを使い切っています');
+      voiceFailStatus(heard + 'チーム' + voiceTeam + 'は、この区分のタイムアウトを使い切っています');
       return;
     }
     var tomin = s.match(/(\d+)分/);
     if (tomin) {
       var maxVoiceMin = voiceToMaxMin();
       if (Number(tomin[1]) > maxVoiceMin) {
-        voiceStatus(heard + '経過' + tomin[1] + '分は上限（' + maxVoiceMin + '分）を超えるため、タイムアウトを記録しませんでした');
+        voiceFailStatus(heard + '経過' + tomin[1] + '分は上限（' + maxVoiceMin + '分）を超えるため、タイムアウトを記録しませんでした');
         return;
       }
       if (addTimeout(voiceTeam, Number(tomin[1]))) {
         voiceRecordedStatus(heard, teamLabel(voiceTeam) + ' タイムアウト（経過' + tomin[1] + '分）');
       } else {
-        voiceStatus(heard + '記録しませんでした');
+        voiceFailStatus(heard + '記録しませんでした');
       }
     } else {
       openToModal(voiceTeam);
@@ -2997,7 +3031,7 @@ function handleVoiceCommand(rawText) {
   m = s.match(/(\d+)番/);
   if (m && /(ファウル|ファール|アンスポ|テクニカル|ディスクォリファイイング)/.test(s)) {
     var fi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (fi < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
+    if (fi < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
     var ftn = s.match(/(\d+)本/);
     var fft = ftn ? Number(ftn[1]) : 0;
     var ftype;
@@ -3006,16 +3040,16 @@ function handleVoiceCommand(rawText) {
     else if (s.indexOf('ディスクォリファイイング') !== -1) ftype = 'D';
     else ftype = 'P' + (fft >= 1 && fft <= 3 ? fft : '');
     if (addFoul(voiceTeam, fi, ftype)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ファウル（' + ftype + '）');
-    else voiceStatus(heard + '記録しませんでした');
+    else voiceFailStatus(heard + '記録しませんでした');
     return;
   }
   /* フリースロー（1点） */
   m = s.match(/(\d+)番.*フリースロー/);
   if (m) {
     var si = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (si < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
+    if (si < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
     if (addScore(voiceTeam, si, 1)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 フリースロー 1点');
-    else voiceStatus(heard + '記録しませんでした');
+    else voiceFailStatus(heard + '記録しませんでした');
     return;
   }
   /* 得点（カタカナ・ひらがなの言い方）：「4番 スリー」→3点、「4番 ツー」→2点。
@@ -3024,20 +3058,20 @@ function handleVoiceCommand(rawText) {
   if (m) {
     var kpts = (m[2] === 'スリー' || m[2] === 'すりー') ? 3 : 2;
     var ki = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (ki < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
+    if (ki < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
     if (addScore(voiceTeam, ki, kpts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + kpts + '点');
-    else voiceStatus(heard + '記録しませんでした');
+    else voiceFailStatus(heard + '記録しませんでした');
     return;
   }
   /* 得点：「4番 2点」「4番 2ポイント」 */
   m = s.match(/(\d+)番[^\d]*(\d+)(点|ポイント|ポインツ)/);
   if (m) {
     var pts = Number(m[2]);
-    if (pts < 1 || pts > 3) { voiceStatus(heard + '解釈できませんでした'); return; }
+    if (pts < 1 || pts > 3) { voiceFailStatus(heard + '解釈できませんでした'); return; }
     var pi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (pi < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
+    if (pi < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
     if (addScore(voiceTeam, pi, pts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + pts + '点');
-    else voiceStatus(heard + '記録しませんでした');
+    else voiceFailStatus(heard + '記録しませんでした');
     return;
   }
   /* 得点（数字だけの言い方）：「4番2」→2点、「4番1」→1点。
@@ -3047,14 +3081,14 @@ function handleVoiceCommand(rawText) {
   m = s.match(/^(\d+)番(\d+)(ポイント|ポインツ)?$/);
   if (m) {
     var bpts = Number(m[2]);
-    if (bpts < 1 || bpts > 3) { voiceStatus(heard + '解釈できませんでした'); return; }
+    if (bpts < 1 || bpts > 3) { voiceFailStatus(heard + '解釈できませんでした'); return; }
     var bi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (bi < 0) { voiceStatus(heard + m[1] + '番の選手が登録されていません'); return; }
+    if (bi < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
     if (addScore(voiceTeam, bi, bpts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + bpts + '点');
-    else voiceStatus(heard + '記録しませんでした');
+    else voiceFailStatus(heard + '記録しませんでした');
     return;
   }
-  voiceStatus(heard + '解釈できませんでした');
+  voiceFailStatus(heard + '解釈できませんでした');
 }
 
 window.onVoiceResult = function (text) {
@@ -3075,9 +3109,9 @@ window.onVoiceResult = function (text) {
   }
   var before = voiceRecordCount();
   handleVoiceCommand(text);
-  /* 記録が1件入ったときだけ小さく振動させる
+  /* 記録が1件入ったときだけ振動させる（2連パルス）
      （解釈できなかった・記録されなかった場合は振動しない） */
-  if (voiceRecordCount() > before) voiceVibrate(20);
+  if (voiceRecordCount() > before) voiceVibrateRecorded();
   /* 聞き取り中なら、続けて話せるよう聞き取りを再開する */
   scheduleVoiceRestart();
 };
@@ -3093,13 +3127,13 @@ window.onVoiceError = function (code) {
       endVoiceSession();
       voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
     } else {
-      /* 聞き取れなかっただけなら、聞き取りは続ける。
-         ただし、この聞き取りで既に1件以上記録できていれば、失敗表示で
-         成功表示を上書きしない（成功が無かったかのように見えるため） */
+      /* 聞き取れなかっただけなら、聞き取りは続ける。セッション中は
+         失敗表示を出さない（記録の有無にかかわらず）。失敗の事実と
+         コードだけ覚えておき、終了時に記録が0件だった場合に限り
+         endVoiceSession が最後に1回だけまとめて知らせる */
+      voiceSessionFailed = true;
+      voiceSessionErrorCode = code;
       scheduleVoiceRestart();
-      if (voiceSessionRecordCount() === 0) {
-        voiceStatus(voiceErrorMessage(code) + '（エラー ' + code + '）');
-      }
     }
     return;
   }

@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.os.VibratorManager
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -286,12 +287,22 @@ class MainActivity : Activity() {
          * 振動フィードバック。navigator.vibrate は Android WebView では
          * true を返すのに実際には振動しないことがあるため、アプリ内では
          * JavaScript 側から常にこちらを使う（聞き取り開始時と記録成功時）。
+         *
+         * Vibrator の取得は、API 31+ では VibratorManager 経由にする
+         * （旧来の VIBRATOR_SERVICE 経由は端末によって確実でないため）。
+         * あわせて hasVibrator() でモーターの有無を確認してから鳴らす。
          */
         @JavascriptInterface
         fun vibrate(ms: Long) {
             try {
-                val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                    ?: return
+                val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE)
+                        as? VibratorManager)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                } ?: return
+                if (!vibrator.hasVibrator()) return
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     vibrator.vibrate(
                         VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)
