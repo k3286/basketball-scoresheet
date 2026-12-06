@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.51</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.52</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -320,6 +320,11 @@
       <span id="bgOverlayVal">85%</span>
     </label>
     <p class="hint" id="bgStatus"></p>
+    <h2>音声入力</h2>
+    <div class="form-grid checks">
+      <label class="check"><input type="checkbox" id="chkVoiceVibrate"> 音声入力の振動（開始・記録の合図）</label>
+    </div>
+    <p class="hint">音声入力で聞き取りが始まったときと、記録が入ったときに振動で知らせます。振動が不要な場合はオフにしてください。設定はこの端末にだけ保存されます。</p>
     <h2>アプリ情報</h2>
     <div class="info-list">
       <div class="info-row"><span>バージョン</span><span class="info-val" id="settingsVersion"></span></div>
@@ -407,7 +412,7 @@
 <div id="ocrCropModal" class="modal hidden">
   <div class="modal-box ocr-crop-box">
     <h3>読み取る範囲を選ぶ</h3>
-    <p class="hint">メンバー表やスコアシートの選手表など、読み取りたい部分を枠で囲んでください。枠はドラッグで動かせ、四隅と辺のつまみで大きさを変えられます。写真は2本指のピンチで拡大でき、拡大中は枠の外側をドラッグすると表示位置を動かせます（枠の外側をダブルタップすると拡大が戻ります）。スコアシートの写真では、片方のチームの選手表だけを囲むと、そのチームの名簿として取り込めます。</p>
+    <p class="hint">メンバー表やスコアシートの選手表など、読み取りたい部分を枠で囲んでください。枠はドラッグで動かせ、四隅と辺のつまみで大きさを変えられます。写真は2本指のピンチや右下の＋／−ボタンで拡大・縮小でき、拡大中は枠の外側をドラッグすると表示位置を動かせます（枠の外側をダブルタップすると拡大が戻ります）。スコアシートの写真では、片方のチームの選手表だけを囲むと、そのチームの名簿として取り込めます。</p>
     <div class="ocr-crop-presets">
       <button id="ocrCropTop" type="button">上半分を選ぶ</button>
       <button id="ocrCropBottom" type="button">下半分を選ぶ</button>
@@ -425,6 +430,10 @@
         <span class="ocr-handle" data-handle="sw"></span>
         <span class="ocr-handle" data-handle="w"></span>
       </div>
+      </div>
+      <div class="ocr-crop-zoom-btns">
+        <button id="ocrCropZoomIn" type="button" aria-label="拡大">＋</button>
+        <button id="ocrCropZoomOut" type="button" aria-label="縮小">−</button>
       </div>
     </div>
     <div class="modal-row">

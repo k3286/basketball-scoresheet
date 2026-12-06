@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.51';
-var APP_VERSION_CODE = 52;
+var APP_VERSION = '1.52';
+var APP_VERSION_CODE = 53;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -2418,15 +2418,34 @@ document.getElementById('abModalCancel').addEventListener('click', function () {
 });
 renderAutoBackupInfo();
 
+/* ---------- 端末ごとのオン／オフ設定 ----------
+   初期値はオン。localStorage に 'on'/'off' で保存し、
+   バックアップの対象キーには含めない（背景・テーマ設定と同じ扱い） */
+function onOffSetting(key) {
+  var setting = {
+    enabled: function () {
+      try { return localStorage.getItem(key) !== 'off'; } catch (e) { return true; }
+    },
+    bind: function (checkboxId, onChange) {
+      var el = document.getElementById(checkboxId);
+      if (!el) return;
+      el.checked = setting.enabled();
+      el.addEventListener('change', function () {
+        writeText(key, el.checked ? 'on' : 'off');
+        if (onChange) onChange(el.checked);
+      });
+    }
+  };
+  return setting;
+}
+
 /* ---------- 画面のスリープ防止 ----------
    試合中に画面が消えないようにする設定（初期値はオン）。
    Android では ScreenBridge が FLAG_KEEP_SCREEN_ON を切り替え、
    ブラウザでは Wake Lock API を使う。 */
-var SCREEN_KEY = 'basketball-scoresheet-screen-v1';
+var screenSetting = onOffSetting('basketball-scoresheet-screen-v1');
 var wakeLockObj = null;
-function keepScreenOnEnabled() {
-  try { return localStorage.getItem(SCREEN_KEY) !== 'off'; } catch (e) { return true; }
-}
+function keepScreenOnEnabled() { return screenSetting.enabled(); }
 function applyKeepScreenOn() {
   var on = keepScreenOnEnabled();
   if (window.AndroidScreen && typeof window.AndroidScreen.setKeepScreenOn === 'function') {
@@ -2444,15 +2463,14 @@ function applyKeepScreenOn() {
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible' && keepScreenOnEnabled()) applyKeepScreenOn();
 });
-var chkKeepScreenOnEl = document.getElementById('chkKeepScreenOn');
-if (chkKeepScreenOnEl) {
-  chkKeepScreenOnEl.checked = keepScreenOnEnabled();
-  chkKeepScreenOnEl.addEventListener('change', function () {
-    writeText(SCREEN_KEY, chkKeepScreenOnEl.checked ? 'on' : 'off');
-    applyKeepScreenOn();
-  });
-}
+screenSetting.bind('chkKeepScreenOn', function () { applyKeepScreenOn(); });
 applyKeepScreenOn();
+
+/* ---------- 音声入力の振動 ----------
+   聞き取り開始・記録成功・取り消しの合図に振動させる設定（初期値はオン）。
+   端末側で振動を切っている場合など、不要ならオフにできる */
+var voiceVibrateSetting = onOffSetting('basketball-scoresheet-voice-vibrate-v1');
+voiceVibrateSetting.bind('chkVoiceVibrate');
 
 /* ---------- テーマカラー（設定タブで選択） ----------
    テーマは CSS 変数（--accent など）で切り替える。body の data-theme 属性が
@@ -2735,8 +2753,10 @@ function callStopRecognition() {
    Android WebView の navigator.vibrate は「true を返すのに実際には
    振動しない」ことがあり、それを優先するとブリッジ側のフォールバックが
    永遠に発動せず実機で振動しなかった（1.79/1.46 の実機報告で判明）。
-   ブリッジが無い環境（ブラウザ等）でのみ navigator.vibrate を使う */
+   ブリッジが無い環境（ブラウザ等）でのみ navigator.vibrate を使う。
+   設定タブで「音声入力の振動」がオフのときは一切振動しない */
 function voiceVibrate(ms) {
+  if (!voiceVibrateSetting.enabled()) return;
   if (callVoiceBridge('vibrate', ms)) return;
   try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
 }
@@ -2896,7 +2916,7 @@ function normalizeVoiceText(text) {
   s = s.replace(/(ツ|つ)[ウゥうぅ]/g, '$1ー');
   s = s.replace(/スリ[イィいぃ]/g, 'スリー');
   s = s.replace(/すり[イィいぃ]/g, 'すりー');
-  s = s.replace(/[\s、。]+/g, '');
+  s = s.replace(/[\s、。,,]+/g, '');
   return s;
 }
 
@@ -2967,6 +2987,35 @@ function voiceFailStatus(msg) {
   voiceStatus(msg);
 }
 
+/* 音声で得点を記録する共通処理（言い方の分岐ごとに重複していた
+   3ポイント可否・選手検索・記録・表示を集約）。
+   use3pt が false のときだけ3点を止める（一般用は常時3点あり） */
+function recordVoiceScore(heard, no, pts, summary) {
+  if (pts === 3 && S.game.use3pt === false) {
+    voiceFailStatus(heard + '3ポイントは採用されていません（試合情報タブで有効にしてください）');
+    return;
+  }
+  var idx = findPlayerIdxByNo(voiceTeam, no);
+  if (idx < 0) { voiceFailStatus(heard + no + '番の選手が登録されていません'); return; }
+  if (addScore(voiceTeam, idx, pts)) voiceRecordedStatus(heard, summary);
+  else voiceFailStatus(heard + '記録しませんでした');
+}
+/* 発話からファウルの種別を決める（フリースロー本数つき） */
+function voiceFoulType(s, fft) {
+  if (s.indexOf('アンスポ') !== -1) return 'U' + (fft >= 1 && fft <= 2 ? fft : '');
+  if (s.indexOf('テクニカル') !== -1) return 'T1';
+  if (s.indexOf('ディスクォリファイイング') !== -1) return 'D';
+  return 'P' + (fft >= 1 && fft <= 3 ? fft : '');
+}
+/* 音声でファウルを記録する共通処理 */
+function recordVoiceFoul(heard, no, ftype) {
+  var idx = findPlayerIdxByNo(voiceTeam, no);
+  if (idx < 0) { voiceFailStatus(heard + no + '番の選手が登録されていません'); return; }
+  if (addFoul(voiceTeam, idx, ftype)) {
+    voiceRecordedStatus(heard, teamLabel(voiceTeam) + no + '番 ファウル（' + ftype + '）');
+  } else voiceFailStatus(heard + '記録しませんでした');
+}
+
 function handleVoiceCommand(rawText) {
   var heard = '音声:『' + rawText + '』→ ';
   var s = normalizeVoiceText(rawText);
@@ -2985,6 +3034,7 @@ function handleVoiceCommand(rawText) {
      切り替えは voiceTeam に残るので、続く色なしコマンドも同じチームに記録される。
      色だけで終わる発話は、チーム切替として扱う */
   var cp = parseVoiceColorPrefix(s);
+  var hadColor = !!cp;
   if (cp) {
     setVoiceTeam(cp.team);
     if (!cp.rest) { reportVoiceTeamSwitch(heard, cp.team); return; }
@@ -3030,26 +3080,15 @@ function handleVoiceCommand(rawText) {
      「7番 ディスクォリファイイング」→D */
   m = s.match(/(\d+)番/);
   if (m && /(ファウル|ファール|アンスポ|テクニカル|ディスクォリファイイング)/.test(s)) {
-    var fi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (fi < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
     var ftn = s.match(/(\d+)本/);
-    var fft = ftn ? Number(ftn[1]) : 0;
-    var ftype;
-    if (s.indexOf('アンスポ') !== -1) ftype = 'U' + (fft >= 1 && fft <= 2 ? fft : '');
-    else if (s.indexOf('テクニカル') !== -1) ftype = 'T1';
-    else if (s.indexOf('ディスクォリファイイング') !== -1) ftype = 'D';
-    else ftype = 'P' + (fft >= 1 && fft <= 3 ? fft : '');
-    if (addFoul(voiceTeam, fi, ftype)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ファウル（' + ftype + '）');
-    else voiceFailStatus(heard + '記録しませんでした');
+    recordVoiceFoul(heard, Number(m[1]), voiceFoulType(s, ftn ? Number(ftn[1]) : 0));
     return;
   }
   /* フリースロー（1点） */
   m = s.match(/(\d+)番.*フリースロー/);
   if (m) {
-    var si = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (si < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
-    if (addScore(voiceTeam, si, 1)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 フリースロー 1点');
-    else voiceFailStatus(heard + '記録しませんでした');
+    recordVoiceScore(heard, Number(m[1]), 1,
+      teamLabel(voiceTeam) + m[1] + '番 フリースロー 1点');
     return;
   }
   /* 得点（カタカナ・ひらがなの言い方）：「4番 スリー」→3点、「4番 ツー」→2点。
@@ -3057,10 +3096,8 @@ function handleVoiceCommand(rawText) {
   m = s.match(/(\d+)番.*(スリー|すりー|ツー|つー)/);
   if (m) {
     var kpts = (m[2] === 'スリー' || m[2] === 'すりー') ? 3 : 2;
-    var ki = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (ki < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
-    if (addScore(voiceTeam, ki, kpts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + kpts + '点');
-    else voiceFailStatus(heard + '記録しませんでした');
+    recordVoiceScore(heard, Number(m[1]), kpts,
+      teamLabel(voiceTeam) + m[1] + '番 ' + kpts + '点');
     return;
   }
   /* 得点：「4番 2点」「4番 2ポイント」 */
@@ -3068,10 +3105,8 @@ function handleVoiceCommand(rawText) {
   if (m) {
     var pts = Number(m[2]);
     if (pts < 1 || pts > 3) { voiceFailStatus(heard + '解釈できませんでした'); return; }
-    var pi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (pi < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
-    if (addScore(voiceTeam, pi, pts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + pts + '点');
-    else voiceFailStatus(heard + '記録しませんでした');
+    recordVoiceScore(heard, Number(m[1]), pts,
+      teamLabel(voiceTeam) + m[1] + '番 ' + pts + '点');
     return;
   }
   /* 得点（数字だけの言い方）：「4番2」→2点、「4番1」→1点。
@@ -3082,11 +3117,51 @@ function handleVoiceCommand(rawText) {
   if (m) {
     var bpts = Number(m[2]);
     if (bpts < 1 || bpts > 3) { voiceFailStatus(heard + '解釈できませんでした'); return; }
-    var bi = findPlayerIdxByNo(voiceTeam, Number(m[1]));
-    if (bi < 0) { voiceFailStatus(heard + m[1] + '番の選手が登録されていません'); return; }
-    if (addScore(voiceTeam, bi, bpts)) voiceRecordedStatus(heard, teamLabel(voiceTeam) + m[1] + '番 ' + bpts + '点');
-    else voiceFailStatus(heard + '記録しませんでした');
+    recordVoiceScore(heard, Number(m[1]), bpts,
+      teamLabel(voiceTeam) + m[1] + '番 ' + bpts + '点');
     return;
+  }
+  /* 色つきで「番」を省略した言い方：「白4、2点」「白4 2点」「白42点」
+     （区切りは正規化で除去済みなので、残りは数字列＋「点」になる）。
+     点数は1〜3点のみ有効なので、「点」の直前の1桁が点数、その前が
+     背番号と解釈する（「白123点」→12番3点）。点数が4以上になる形
+     （「白4点」「白44点」）や背番号が取れない形は記録しない。
+     色なしの発話では誤認を避けるため受け付けない */
+  if (hadColor) {
+    m = s.match(/^(\d+)(点|ポイント|ポインツ)$/);
+    if (m) {
+      var digits = m[1];
+      var cpts = Number(digits.charAt(digits.length - 1));
+      if (digits.length < 2 || cpts < 1 || cpts > 3) {
+        voiceFailStatus(heard + '解釈できませんでした');
+        return;
+      }
+      var cno = Number(digits.slice(0, -1));
+      recordVoiceScore(heard, cno, cpts,
+        teamLabel(voiceTeam) + cno + '番 ' + cpts + '点');
+      return;
+    }
+    /* 色つき・番省略のファウル／フリースロー／スリー・ツー：
+       「白4ファウル」「白4ファウル2本」「白4スリー」など */
+    m = s.match(/^(\d+)(ファウル|ファール|アンスポ|テクニカル|ディスクォリファイイング)(?:(\d+)本)?$/);
+    if (m) {
+      recordVoiceFoul(heard, Number(m[1]),
+        voiceFoulType(s, m[3] ? Number(m[3]) : 0));
+      return;
+    }
+    m = s.match(/^(\d+)フリースロー$/);
+    if (m) {
+      recordVoiceScore(heard, Number(m[1]), 1,
+        teamLabel(voiceTeam) + m[1] + '番 フリースロー 1点');
+      return;
+    }
+    m = s.match(/^(\d+)(スリー|すりー|ツー|つー)$/);
+    if (m) {
+      var cpts2 = (m[2] === 'スリー' || m[2] === 'すりー') ? 3 : 2;
+      recordVoiceScore(heard, Number(m[1]), cpts2,
+        teamLabel(voiceTeam) + m[1] + '番 ' + cpts2 + '点');
+      return;
+    }
   }
   voiceFailStatus(heard + '解釈できませんでした');
 }
@@ -3193,11 +3268,40 @@ function ocrAvailable() {
     typeof window.AndroidOcr.cancelImage === 'function');
 }
 
-/* 全角の数字・英字を半角へ（氏名の漢字・かなはそのまま） */
+/* 全角の数字・英字を半角へ、丸数字（①〜㊿）を通常の数字へ
+   （氏名の漢字・かなはそのまま）。丸数字の背番号表記にも対応する */
 function ocrNormalize(s) {
-  return String(s == null ? '' : s).replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (c) {
-    return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+  return String(s == null ? '' : s)
+    .replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (c) {
+      return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+    })
+    .replace(/[⓪①-⑳㉑-㉟㊱-㊿]/g, function (c) {
+      var code = c.charCodeAt(0);
+      if (code === 0x24EA) return '0';                    // ⓪
+      if (code <= 0x2473) return String(code - 0x2460 + 1); // ①〜⑳
+      if (code <= 0x325F) return String(code - 0x3251 + 21); // ㉑〜㉟
+      return String(code - 0x32B1 + 36);                  // ㊱〜㊿
+    });
+}
+
+/* 表の1行（セル文字列の配列）をトークン列にする共通処理。
+   空白で区切ったうえで、各トークンを「数字の連続」と「数字以外」の
+   境界でも分割する。ML Kit は列の間隔が狭い表だと数字と氏名を
+   くっつけて読むことがあり（例：「123さくらはな4」が1トークン）、
+   空白区切り前提だと背番号が取れず行ごと捨ててしまうため。
+   ハイフン等でつながった数字列（ライセンス番号の区切り表記）は
+   分割前に1つの数字列へ戻す。 */
+function ocrTokens(cells) {
+  var tokens = [];
+  ocrNormalize(cells.join(' ')).split(/[\s　]+/).forEach(function (tok) {
+    if (tok === '') return;
+    var joined = tok;
+    while (/(\d)[\-‐―－・.](\d)/.test(joined)) {
+      joined = joined.replace(/(\d)[\-‐―－・.](\d)/g, '$1$2');
+    }
+    joined.match(/\d+|\D+/g).forEach(function (part) { tokens.push(part); });
   });
+  return tokens;
 }
 
 /* ML Kit の行要素を、y 座標の重なりで「表の1行」にまとめ直す。
@@ -3238,17 +3342,16 @@ function ocrGroupRows(lines) {
 /* 表の1行（セル文字列の配列）から 背番号・氏名・ライセンス下3桁 を抽出する。
    背番号（1〜2桁の数）が取れない行はデータ行にせず null を返す。 */
 function ocrParseRow(cells) {
-  var text = ocrNormalize(cells.join(' '));
-  var tokens = text.split(/[\s　]+/).filter(function (x) { return x !== ''; });
+  var tokens = ocrTokens(cells);
   var no = '', license = '', nameParts = [];
   tokens.forEach(function (tok) {
-    var digits = tok.replace(/[^\d]/g, '');
     if (no === '' && /^\d{1,2}$/.test(tok)) {
       no = tok;
-    } else if (license === '' && digits.length >= 3 && !/[ぁ-んァ-ヶ一-龠々]/.test(tok)) {
-      // 数字列（区切りや接頭辞つきでも可）があればライセンス番号とみなし下3桁
-      license = digits.slice(-3);
-    } else if (!/^\d+$/.test(tok)) {
+    } else if (license === '' && /^\d{3,}$/.test(tok)) {
+      // 3桁以上の数字列があればライセンス番号とみなし下3桁
+      license = tok.slice(-3);
+    } else if (!/^\d+$/.test(tok) && /[A-Za-zぁ-んァ-ヶ一-龠々ー]/.test(tok)) {
+      // 記号だけの断片（「No.4」の「.」など）は氏名に入れない
       nameParts.push(tok);
     }
   });
@@ -3263,8 +3366,7 @@ function ocrParseRow(cells) {
    氏名より後ろに背番号（1〜2桁）がある行だけをこの形式とみなす。
    形式に合わない行は null を返し、従来のメンバー表形式の解釈に委ねる。 */
 function ocrParseSheetRow(cells) {
-  var tokens = ocrNormalize(cells.join(' ')).split(/[\s　]+/)
-    .filter(function (x) { return x !== ''; });
+  var tokens = ocrTokens(cells);
   var nameIdx = [];
   tokens.forEach(function (tok, i) {
     if (!/^\d+$/.test(tok) && /[ぁ-んァ-ヶ一-龠々ー]/.test(tok)) nameIdx.push(i);
@@ -3363,6 +3465,67 @@ function layoutOcrCropView() {
 function resetOcrCropView() {
   ocrCropView = { scale: 1, tx: 0, ty: 0 };
   layoutOcrCropView();
+}
+/* 指定した画像上の点（等倍時の表示座標px）が画面上の同じ位置に残るよう
+   倍率を変える。ピンチ・ダブルタップ・＋／−ボタンで共通に使う。
+   拡大したときは、選択範囲のつまみが表示領域の外に出て触れなく
+   ならないよう、選択範囲を表示領域内に収める（縮小方向では
+   選択範囲を自動で大きくしない） */
+function setOcrCropZoom(scale, imageX, imageY, screenX, screenY) {
+  var prevScale = ocrCropView.scale;
+  scale = ocrCropClamp(scale, 1, 5);
+  ocrCropView = {
+    scale: scale,
+    tx: screenX - imageX * scale,
+    ty: screenY - imageY * scale
+  };
+  layoutOcrCropView();
+  if (scale > prevScale) fitOcrCropRectInView();
+}
+/* 拡大で選択範囲のつまみが表示領域（余白つき）の外に出る場合は、
+   選択範囲をその中心を基準に縮小して表示領域内に収める。
+   中心自体が表示領域外にあった場合など、まだはみ出す分は
+   平行移動で収める。座標は画像に対する割合のまま保持する */
+function fitOcrCropRectInView() {
+  var stage = document.getElementById('ocrCropStage');
+  var w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  var scale = ocrCropView.scale;
+  var margin = 24;  // つまみの半径＋余白（画面上のpx）
+  var visL = (margin - ocrCropView.tx) / (w * scale);
+  var visR = (w - margin - ocrCropView.tx) / (w * scale);
+  var visT = (margin - ocrCropView.ty) / (h * scale);
+  var visB = (h - margin - ocrCropView.ty) / (h * scale);
+  var r = ocrCropRect;
+  var cx = (r.l + r.r) / 2, cy = (r.t + r.b) / 2;
+  var halfW = Math.min((r.r - r.l) / 2, (visR - visL) / 2);
+  var halfH = Math.min((r.b - r.t) / 2, (visB - visT) / 2);
+  // 手動リサイズの最小幅（割合0.08）を下回らない。
+  // ただし表示領域自体がそれより狭い場合は表示領域を優先する
+  halfW = Math.max(halfW, Math.min(0.04, (visR - visL) / 2));
+  halfH = Math.max(halfH, Math.min(0.04, (visB - visT) / 2));
+  var l = cx - halfW, rr = cx + halfW, t = cy - halfH, b = cy + halfH;
+  if (l < visL) { rr += visL - l; l = visL; }
+  if (rr > visR) { l -= rr - visR; rr = visR; }
+  if (t < visT) { b += visT - t; t = visT; }
+  if (b > visB) { t -= b - visB; b = visB; }
+  ocrCropRect = {
+    l: ocrCropClamp(l, 0, 1), t: ocrCropClamp(t, 0, 1),
+    r: ocrCropClamp(rr, 0, 1), b: ocrCropClamp(b, 0, 1)
+  };
+  layoutOcrCropRect();
+}
+/* ＋／−ボタン：選択範囲の中心を基準に、1タップで約1.25倍ずつ
+   拡大・縮小する（ピンチが苦手でも細かく調節できるように） */
+function zoomOcrCropBy(factor) {
+  var stage = document.getElementById('ocrCropStage');
+  var w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  var fx = (ocrCropRect.l + ocrCropRect.r) / 2;
+  var fy = (ocrCropRect.t + ocrCropRect.b) / 2;
+  var screenX = ocrCropClamp(ocrCropView.tx + fx * w * ocrCropView.scale, 0, w);
+  var screenY = ocrCropClamp(ocrCropView.ty + fy * h * ocrCropView.scale, 0, h);
+  setOcrCropZoom(ocrCropView.scale * factor, fx * w, fy * h, screenX, screenY);
 }
 
 /* ネイティブ側からプレビュー画像が届いたら範囲選択画面を開く */
@@ -3485,16 +3648,13 @@ ocrCropStage.addEventListener('pointermove', function (e) {
     var pinch = ocrCropPinchState();
     if (!pinch) return;
     var start = ocrCropPinch, base = start.view;
-    var scale = ocrCropClamp(base.scale * pinch.distance / start.distance, 1, 5);
+    // 指の間隔の変化をそのまま倍率にすると効きすぎるため、指数で弱める
+    // （間隔2倍で約1.46倍）。拡大した状態でも相対的に細かく効く
+    var scale = base.scale * Math.pow(pinch.distance / start.distance, 0.55);
     // ピンチ開始時に中心の下にあった画像上の点を、現在の中心の下に保つ
     var imageX = (start.cx - base.tx) / base.scale;
     var imageY = (start.cy - base.ty) / base.scale;
-    ocrCropView = {
-      scale: scale,
-      tx: pinch.cx - imageX * scale,
-      ty: pinch.cy - imageY * scale
-    };
-    layoutOcrCropView();
+    setOcrCropZoom(scale, imageX, imageY, pinch.cx, pinch.cy);
     e.preventDefault();
     return;
   }
@@ -3566,9 +3726,8 @@ function ocrCropEndPointer(e, cancelled) {
         resetOcrCropView();
       } else {
         var box = ocrCropStageBox();
-        var x = e.clientX - box.left, y = e.clientY - box.top, scale = 2.5;
-        ocrCropView = { scale: scale, tx: x * (1 - scale), ty: y * (1 - scale) };
-        layoutOcrCropView();
+        var x = e.clientX - box.left, y = e.clientY - box.top;
+        setOcrCropZoom(2.5, x, y, x, y);
       }
     } else {
       ocrCropLastTap = { time: now, x: e.clientX, y: e.clientY };
@@ -3581,6 +3740,16 @@ window.addEventListener('resize', function () {
   if (!document.getElementById('ocrCropModal').classList.contains('hidden')) {
     layoutOcrCropRect();
   }
+});
+/* ＋／−ボタン（枠操作のポインタ処理に巻き込まれないよう伝播を止める） */
+document.querySelector('.ocr-crop-zoom-btns').addEventListener('pointerdown', function (e) {
+  e.stopPropagation();
+});
+document.getElementById('ocrCropZoomIn').addEventListener('click', function () {
+  zoomOcrCropBy(1.25);
+});
+document.getElementById('ocrCropZoomOut').addEventListener('click', function () {
+  zoomOcrCropBy(1 / 1.25);
 });
 /* スコアシートの写真向け：上半分／下半分（片方のチームの選手表）の下ごしらえ */
 document.getElementById('ocrCropTop').addEventListener('click', function () {

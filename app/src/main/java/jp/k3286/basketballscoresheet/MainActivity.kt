@@ -9,7 +9,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
 import android.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import android.net.Uri
@@ -759,6 +764,9 @@ class MainActivity : Activity() {
             // OCR 用に読み込む画像の長い辺の上限（px）。文字が読める解像度を
             // 保ちつつ、メモリ不足で落ちない大きさに収める
             const val OCR_MAX_SIDE = 3000
+            // OCR 前処理で拡大する目安の幅（px）。これより狭い画像は
+            // 文字が小さくて読みにくいので、長辺 OCR_MAX_SIDE を上限に拡大する
+            const val OCR_MIN_WIDTH = 1500
             // 範囲選択画面のプレビュー画像の長い辺の上限（px）
             const val PREVIEW_MAX_SIDE = 1200
             // これより小さい範囲指定は全体の読み取りとして扱う（割合）
@@ -1023,6 +1031,48 @@ class MainActivity : Activity() {
         }
 
         /**
+         * OCR 前処理：暗い写真・小さい文字でも読み取りやすくする。
+         * 選手表を範囲選択しても文字が小さい場合や、暗い場所で斜めに
+         * 撮った手書きの表では、そのままでは ML Kit がほとんど読めない
+         * ことがあるため、認識の直前に次を行う。
+         * - 幅が 1500px 未満なら拡大する（最大2倍。ただし拡大後の長辺は
+         *   3000px までとし、メモリを使いすぎない）
+         * - グレースケール化＋コントラスト強調（紙と手書き文字の
+         *   明暗差を広げる）
+         * 失敗したら元の画像をそのまま返す（例外は外へ出さない）。
+         * 返した画像が元と別物なら、呼び出し側で解放すること。
+         */
+        private fun preprocessForOcr(src: Bitmap): Bitmap {
+            return try {
+                val longSide = maxOf(src.width, src.height)
+                val scale = if (src.width >= OCR_MIN_WIDTH) 1f else minOf(
+                    2f,
+                    OCR_MIN_WIDTH.toFloat() / src.width,
+                    OCR_MAX_SIDE.toFloat() / longSide
+                ).coerceAtLeast(1f)
+                val w = (src.width * scale).toInt().coerceAtLeast(1)
+                val h = (src.height * scale).toInt().coerceAtLeast(1)
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val cm = ColorMatrix()
+                cm.setSaturation(0f)
+                val contrast = 1.4f
+                val translate = (-0.5f * contrast + 0.5f) * 255f
+                cm.postConcat(ColorMatrix(floatArrayOf(
+                    contrast, 0f, 0f, 0f, translate,
+                    0f, contrast, 0f, 0f, translate,
+                    0f, 0f, contrast, 0f, translate,
+                    0f, 0f, 0f, 1f, 0f
+                )))
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                paint.colorFilter = ColorMatrixColorFilter(cm)
+                Canvas(out).drawBitmap(src, null, Rect(0, 0, w, h), paint)
+                out
+            } catch (t: Throwable) {
+                src
+            }
+        }
+
+        /**
          * ML Kit（日本語・モデル同梱版）で文字認識し、結果を JS へ返す。
          * target が認識対象、extra は認識後に一緒に解放する画像（範囲指定時の
          * 切り出し元の全体画像）。どちらの解放もこのメソッドが引き受ける。
@@ -1031,8 +1081,17 @@ class MainActivity : Activity() {
          */
         private fun startRecognition(target: Bitmap, extra: Bitmap?) {
             var recognizer: TextRecognizer? = null
+            var prepared: Bitmap? = null
+            fun cleanup() {
+                val p = prepared
+                if (p != null && p !== target) recycleQuietly(p)
+                recycleQuietly(target)
+                if (extra != null) recycleQuietly(extra)
+            }
             try {
-                val image = InputImage.fromBitmap(target, 0)
+                val p = preprocessForOcr(target)
+                prepared = p
+                val image = InputImage.fromBitmap(p, 0)
                 val r = TextRecognition.getClient(
                     JapaneseTextRecognizerOptions.Builder().build()
                 )
@@ -1040,14 +1099,12 @@ class MainActivity : Activity() {
                 r.process(image)
                     .addOnSuccessListener { visionText ->
                         r.close()
-                        recycleQuietly(target)
-                        if (extra != null) recycleQuietly(extra)
+                        cleanup()
                         notifyResult(buildLinesJson(visionText))
                     }
                     .addOnFailureListener {
                         r.close()
-                        recycleQuietly(target)
-                        if (extra != null) recycleQuietly(extra)
+                        cleanup()
                         notifyError(ERROR_RECOGNITION_FAILED)
                     }
             } catch (t: Throwable) {
@@ -1056,8 +1113,7 @@ class MainActivity : Activity() {
                 } catch (e: Throwable) {
                     // クローズ時の例外は無視する
                 }
-                recycleQuietly(target)
-                if (extra != null) recycleQuietly(extra)
+                cleanup()
                 notifyError(ERROR_RECOGNITION_FAILED)
             }
         }
