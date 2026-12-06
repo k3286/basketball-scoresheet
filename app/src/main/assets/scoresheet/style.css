@@ -374,6 +374,40 @@ button.practice-open {
 .modal-row #ocrApply { background: var(--accent); color: #fff; border: none; font-weight: bold; }
 #ocrSourceModal .cancel { margin-top: 10px; }
 #ocrCapture, #ocrPick { border: 1px solid #1565c0; color: #1565c0; background: #fff; font-weight: bold; }
+/* メンバー表OCR：読み取る範囲の選択 */
+.modal-box.ocr-crop-box { max-width: 560px; width: 94%; max-height: 92vh; overflow-y: auto; }
+.ocr-crop-presets { display: flex; gap: 8px; margin-bottom: 10px; }
+.ocr-crop-presets button {
+  flex: 1; padding: 8px; border: 1px solid #999; background: #fafafa;
+  border-radius: 8px; font-size: 13px; color: #444;
+}
+#ocrCropStage {
+  position: relative; width: 100%; margin: 6px 0 12px; overflow: hidden;
+  background: #222; user-select: none; -webkit-user-select: none;
+}
+#ocrCropStage, #ocrCropRect, .ocr-handle { touch-action: none; }
+#ocrCropImg { display: block; width: 100%; height: auto; pointer-events: none; }
+#ocrCropRect {
+  position: absolute; box-sizing: border-box; cursor: move;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 9999px rgba(0,0,0,.38);
+}
+.ocr-handle {
+  position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px;
+  background: #fff; border: 2px solid var(--accent); border-radius: 50%;
+  box-sizing: border-box; z-index: 2;
+}
+.ocr-handle[data-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.ocr-handle[data-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.ocr-handle[data-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.ocr-handle[data-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.ocr-handle[data-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.ocr-handle[data-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.ocr-handle[data-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.ocr-handle[data-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
+.modal-row #ocrCropRun { background: var(--accent); color: #fff; border: none; font-weight: bold; }
+#ocrCropFull { border: 1px solid #1565c0; color: #1565c0; background: #fff; font-weight: bold; }
+#ocrCropModal .cancel { margin-top: 10px; }
 #ocrEdit.hidden, #ocrDone.hidden { display: none; }
 /* チームファウル表示バー（記録タブ） */
 .tf-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 2px; }

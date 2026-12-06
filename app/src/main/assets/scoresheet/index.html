@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.49</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.50</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -394,12 +394,42 @@
 <div id="ocrSourceModal" class="modal hidden">
   <div class="modal-box">
     <h3 id="ocrSourceTitle">メンバー表を取り込む</h3>
-    <p class="hint">メンバー表を撮影するか、写真から選びます。読み取りは端末の中で行われ、写真や名前が外部に送られることはありません。結果は登録前に確認画面で直せます。</p>
+    <p class="hint">メンバー表を撮影するか、写真から選びます。選んだあと、読み取る範囲を枠で囲む画面が出ます。読み取りは端末の中で行われ、写真や名前が外部に送られることはありません。結果は登録前に確認画面で直せます。</p>
     <div class="modal-row">
       <button id="ocrCapture" type="button">📷 撮影する</button>
       <button id="ocrPick" type="button">🖼 写真から選ぶ</button>
     </div>
     <button id="ocrSourceCancel" type="button" class="cancel">キャンセル</button>
+  </div>
+</div>
+
+<!-- メンバー表OCR：読み取る範囲の選択 -->
+<div id="ocrCropModal" class="modal hidden">
+  <div class="modal-box ocr-crop-box">
+    <h3>読み取る範囲を選ぶ</h3>
+    <p class="hint">メンバー表やスコアシートの選手表など、読み取りたい部分を枠で囲んでください。枠はドラッグで動かせ、四隅と辺のつまみで大きさを変えられます。スコアシートの写真では、片方のチームの選手表だけを囲むと、そのチームの名簿として取り込めます。</p>
+    <div class="ocr-crop-presets">
+      <button id="ocrCropTop" type="button">上半分を選ぶ</button>
+      <button id="ocrCropBottom" type="button">下半分を選ぶ</button>
+    </div>
+    <div id="ocrCropStage">
+      <img id="ocrCropImg" alt="取り込む写真">
+      <div id="ocrCropRect">
+        <span class="ocr-handle" data-handle="nw"></span>
+        <span class="ocr-handle" data-handle="n"></span>
+        <span class="ocr-handle" data-handle="ne"></span>
+        <span class="ocr-handle" data-handle="e"></span>
+        <span class="ocr-handle" data-handle="se"></span>
+        <span class="ocr-handle" data-handle="s"></span>
+        <span class="ocr-handle" data-handle="sw"></span>
+        <span class="ocr-handle" data-handle="w"></span>
+      </div>
+    </div>
+    <div class="modal-row">
+      <button id="ocrCropRun" type="button">この範囲で読み取る</button>
+      <button id="ocrCropFull" type="button">写真全体で読み取る</button>
+    </div>
+    <button id="ocrCropCancel" type="button" class="cancel">キャンセル</button>
   </div>
 </div>
 

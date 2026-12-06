@@ -2,6 +2,7 @@ package jp.k3286.basketballscoresheet
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -11,7 +12,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import java.io.ByteArrayOutputStream
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -39,6 +39,7 @@ import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
@@ -598,40 +599,11 @@ class MainActivity : Activity() {
             Thread {
                 var dataUrl: String? = null
                 try {
-                    val resolver = context.contentResolver
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                    var sample = 1
-                    val longest = maxOf(bounds.outWidth, bounds.outHeight)
-                    while (longest / (sample * 2) >= 640) sample *= 2
-                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                    val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                    if (decoded != null) {
-                        var oriented: Bitmap = decoded
-                        // 写真の回転情報（EXIF）を反映する
-                        try {
-                            resolver.openInputStream(uri)?.use { input ->
-                                val exif = ExifInterface(input)
-                                val orientation = exif.getAttributeInt(
-                                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
-                                )
-                                val degrees = when (orientation) {
-                                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                                    else -> 0f
-                                }
-                                if (degrees != 0f) {
-                                    val matrix = Matrix().apply { postRotate(degrees) }
-                                    val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-                                    if (rotated !== decoded) oriented = rotated
-                                }
-                            }
-                        } catch (e: Exception) {
-                            // 回転できなくてもそのまま続行する
-                        }
+                    // デコード時の縮小と EXIF の向き反映は共通処理に寄せる
+                    val bitmap = decodeImageDownscaled(context.contentResolver, uri, 1280)
+                    if (bitmap != null) {
                         val baos = ByteArrayOutputStream()
-                        oriented.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)
                         dataUrl = "data:image/jpeg;base64," +
                             Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                     }
@@ -760,6 +732,15 @@ class MainActivity : Activity() {
      * window.onOcrResult(json) / window.onOcrError(code) で返すブリッジ。
      * 認識は端末内で完結し、画像やテキストを外部へ送信しない。
      *
+     * 流れは2段階に分かれる：
+     * 1. 撮影／選択が終わると、画像をデコード時に縮小して読み込み（大きな
+     *    カメラ写真をフル解像度でデコードするとメモリ不足で落ちるため）、
+     *    プレビューを window.onOcrImageReady(json) で JS へ渡す。JS 側は
+     *    範囲選択画面（写真の上でメンバー表の範囲を枠で選ぶ）を出す。
+     * 2. JS から recognizeFull()（全体）または recognizeRegion(...)（範囲）
+     *    が呼ばれたら、その画像／切り出し範囲だけを OCR にかける。
+     *    キャンセル時は cancelImage() で保持中の画像を破棄する。
+     *
      * 撮影は MediaStore に作った空エントリの Uri を EXTRA_OUTPUT に渡す方式で、
      * FileProvider も CAMERA 権限も不要（撮影はカメラアプリへ委譲する）。
      */
@@ -775,9 +756,22 @@ class MainActivity : Activity() {
             const val ERROR_OPEN_FAILED = 2
             const val ERROR_RECOGNITION_FAILED = 3
             const val ERROR_NO_APP = 4
+            // OCR 用に読み込む画像の長い辺の上限（px）。文字が読める解像度を
+            // 保ちつつ、メモリ不足で落ちない大きさに収める
+            const val OCR_MAX_SIDE = 3000
+            // 範囲選択画面のプレビュー画像の長い辺の上限（px）
+            const val PREVIEW_MAX_SIDE = 1200
+            // これより小さい範囲指定は全体の読み取りとして扱う（割合）
+            const val MIN_REGION_RATIO = 0.05
         }
 
         private var pendingCaptureUri: Uri? = null
+
+        // 範囲選択待ちの画像（デコード・縮小・向き反映済み）と、その
+        // 受け渡しを守るロック。認識に渡した時点で所有権が移り、
+        // 認識側が解放まで責任を持つ
+        private val imageLock = Object()
+        private var pendingBitmap: Bitmap? = null
 
         /** カメラアプリを起動してメンバー表を撮影する */
         @JavascriptInterface
@@ -824,7 +818,61 @@ class MainActivity : Activity() {
             }
         }
 
-        /** 撮影結果を受け取り、撮影された画像を認識する */
+        /** 範囲選択画面で「写真全体で読み取る」が選ばれたとき */
+        @JavascriptInterface
+        fun recognizeFull() {
+            val bitmap = takePendingBitmap()
+            if (bitmap == null) {
+                notifyError(ERROR_OPEN_FAILED)
+                return
+            }
+            startRecognition(bitmap, null)
+        }
+
+        /**
+         * 範囲選択画面で「この範囲で読み取る」が選ばれたとき。
+         * 座標は画像に対する割合（0〜1）で受け取り、その範囲だけを
+         * 切り出して OCR にかける。切り出し元の全体画像は認識後に解放する。
+         */
+        @JavascriptInterface
+        fun recognizeRegion(left: Double, top: Double, right: Double, bottom: Double) {
+            val master = takePendingBitmap()
+            if (master == null) {
+                notifyError(ERROR_OPEN_FAILED)
+                return
+            }
+            val l = left.coerceIn(0.0, 1.0)
+            val t = top.coerceIn(0.0, 1.0)
+            val r = right.coerceIn(0.0, 1.0)
+            val b = bottom.coerceIn(0.0, 1.0)
+            // 範囲が小さすぎる場合は全体の読み取りとして扱う
+            if (r - l < MIN_REGION_RATIO || b - t < MIN_REGION_RATIO) {
+                startRecognition(master, null)
+                return
+            }
+            val x = (master.width * l).toInt().coerceIn(0, master.width - 1)
+            val y = (master.height * t).toInt().coerceIn(0, master.height - 1)
+            val w = (master.width * (r - l)).toInt().coerceIn(1, master.width - x)
+            val h = (master.height * (b - t)).toInt().coerceIn(1, master.height - y)
+            val cropped = try {
+                Bitmap.createBitmap(master, x, y, w, h)
+            } catch (e: Throwable) {
+                null
+            }
+            if (cropped == null || cropped === master) {
+                startRecognition(master, null)
+            } else {
+                startRecognition(cropped, master)
+            }
+        }
+
+        /** 範囲選択画面でキャンセルされたとき：保持中の画像を破棄する */
+        @JavascriptInterface
+        fun cancelImage() {
+            discardPendingBitmap()
+        }
+
+        /** 撮影結果を受け取り、撮影された画像を範囲選択へ進める */
         fun handleCaptureResult(resultCode: Int) {
             val uri = pendingCaptureUri
             pendingCaptureUri = null
@@ -840,17 +888,17 @@ class MainActivity : Activity() {
                 notifyError(ERROR_CANCELLED)
                 return
             }
-            recognize(uri)
+            prepareImage(uri)
         }
 
-        /** 写真選択の結果を受け取り、選ばれた画像を認識する */
+        /** 写真選択の結果を受け取り、選ばれた画像を範囲選択へ進める */
         fun handlePickResult(resultCode: Int, data: Intent?) {
             val uri = data?.data
             if (resultCode != Activity.RESULT_OK || uri == null) {
                 notifyError(ERROR_CANCELLED)
                 return
             }
-            recognize(uri)
+            prepareImage(uri)
         }
 
         /** 撮影先として MediaStore に空の画像エントリを作る */
@@ -864,7 +912,7 @@ class MainActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= 29) {
                     put(
                         MediaStore.Images.Media.RELATIVE_PATH,
-                        Environment.DIRECTORY_PICTURES + "/MinibasScoresheet"
+                        Environment.DIRECTORY_PICTURES + "/BasketballScoresheet"
                     )
                 }
             }
@@ -889,61 +937,129 @@ class MainActivity : Activity() {
             }
         }
 
-        /** Uri から Bitmap を読み込む（EXIF の向きも反映される ImageDecoder 優先） */
-        private fun loadBitmap(uri: Uri): Bitmap? {
-            return try {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    val source = ImageDecoder.createSource(context.contentResolver, uri)
-                    ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                        // ML Kit が読めるようソフトウェアビットマップにする
-                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
-                }
-            } catch (e: Exception) {
-                null
-            }
-        }
-
-        /** 大きすぎる画像はメモリ節約のため縮小する */
-        private fun scaleDown(bitmap: Bitmap): Bitmap {
-            val maxSide = 4096
-            val longest = maxOf(bitmap.width, bitmap.height)
-            if (longest <= maxSide) return bitmap
-            val scale = maxSide.toFloat() / longest
-            return Bitmap.createScaledBitmap(
-                bitmap,
-                (bitmap.width * scale).toInt(),
-                (bitmap.height * scale).toInt(),
-                true
-            )
-        }
-
-        /** ML Kit（日本語・モデル同梱版）で文字認識し、結果を JS へ返す */
-        private fun recognize(uri: Uri) {
-            // 画像の読み込みはバックグラウンドスレッドで行う
+        /**
+         * 撮影／選択された画像を読み込み、範囲選択画面用のプレビューを JS へ渡す。
+         * 画像はデコード時に縮小して読み込む（フル解像度のままデコードすると、
+         * 大きなカメラ写真ではメモリ不足でアプリが落ちてしまうため）。
+         * 読み込みはバックグラウンドスレッドで行う。
+         */
+        private fun prepareImage(uri: Uri) {
             Thread {
-                val bitmap = loadBitmap(uri)?.let { scaleDown(it) }
+                val bitmap = decodeImageDownscaled(
+                    context.contentResolver, uri, OCR_MAX_SIDE
+                )
                 if (bitmap == null) {
                     notifyError(ERROR_OPEN_FAILED)
                     return@Thread
                 }
-                val image = InputImage.fromBitmap(bitmap, 0)
-                val recognizer = TextRecognition.getClient(
+                val preview = makePreviewDataUrl(bitmap)
+                if (preview == null) {
+                    // プレビューが作れなければ、範囲選択を挟まず全体を読み取る
+                    startRecognition(bitmap, null)
+                    return@Thread
+                }
+                setPendingBitmap(bitmap)
+                notifyImageReady(preview, bitmap.width, bitmap.height)
+            }.start()
+        }
+
+        /** 範囲選択待ちの画像を差し替える（前の画像は解放する） */
+        private fun setPendingBitmap(bitmap: Bitmap) {
+            synchronized(imageLock) {
+                pendingBitmap?.let { recycleQuietly(it) }
+                pendingBitmap = bitmap
+            }
+        }
+
+        /** 保持中の画像の所有権を取り出す（取り出した側が解放まで責任を持つ） */
+        private fun takePendingBitmap(): Bitmap? {
+            synchronized(imageLock) {
+                val bitmap = pendingBitmap
+                pendingBitmap = null
+                return bitmap
+            }
+        }
+
+        private fun discardPendingBitmap() {
+            takePendingBitmap()?.let { recycleQuietly(it) }
+        }
+
+        private fun recycleQuietly(bitmap: Bitmap) {
+            try {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            } catch (t: Throwable) {
+                // 解放時の例外は無視する
+            }
+        }
+
+        /** 範囲選択画面に表示するプレビュー（JPEG の data URL）を作る */
+        private fun makePreviewDataUrl(bitmap: Bitmap): String? {
+            var scaled: Bitmap? = null
+            return try {
+                val longest = maxOf(bitmap.width, bitmap.height)
+                val previewBitmap = if (longest > PREVIEW_MAX_SIDE) {
+                    val scale = PREVIEW_MAX_SIDE.toFloat() / longest
+                    val created = Bitmap.createScaledBitmap(
+                        bitmap,
+                        (bitmap.width * scale).toInt().coerceAtLeast(1),
+                        (bitmap.height * scale).toInt().coerceAtLeast(1),
+                        true
+                    )
+                    scaled = created
+                    created
+                } else {
+                    bitmap
+                }
+                val baos = ByteArrayOutputStream()
+                previewBitmap.compress(Bitmap.CompressFormat.JPEG, 80, baos)
+                "data:image/jpeg;base64," +
+                    Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            } catch (t: Throwable) {
+                null
+            } finally {
+                val s = scaled
+                if (s != null && s !== bitmap) recycleQuietly(s)
+            }
+        }
+
+        /**
+         * ML Kit（日本語・モデル同梱版）で文字認識し、結果を JS へ返す。
+         * target が認識対象、extra は認識後に一緒に解放する画像（範囲指定時の
+         * 切り出し元の全体画像）。どちらの解放もこのメソッドが引き受ける。
+         * 例外（OutOfMemoryError などの Error を含む）はすべてエラー通知に
+         * 落とし、アプリは落とさない。
+         */
+        private fun startRecognition(target: Bitmap, extra: Bitmap?) {
+            var recognizer: TextRecognizer? = null
+            try {
+                val image = InputImage.fromBitmap(target, 0)
+                val r = TextRecognition.getClient(
                     JapaneseTextRecognizerOptions.Builder().build()
                 )
-                recognizer.process(image)
+                recognizer = r
+                r.process(image)
                     .addOnSuccessListener { visionText ->
-                        recognizer.close()
+                        r.close()
+                        recycleQuietly(target)
+                        if (extra != null) recycleQuietly(extra)
                         notifyResult(buildLinesJson(visionText))
                     }
                     .addOnFailureListener {
-                        recognizer.close()
+                        r.close()
+                        recycleQuietly(target)
+                        if (extra != null) recycleQuietly(extra)
                         notifyError(ERROR_RECOGNITION_FAILED)
                     }
-            }.start()
+            } catch (t: Throwable) {
+                try {
+                    recognizer?.close()
+                } catch (e: Throwable) {
+                    // クローズ時の例外は無視する
+                }
+                recycleQuietly(target)
+                if (extra != null) recycleQuietly(extra)
+                notifyError(ERROR_RECOGNITION_FAILED)
+            }
         }
 
         /** 認識結果を行単位（テキスト＋bounding box）の JSON にする */
@@ -966,6 +1082,16 @@ class MainActivity : Activity() {
             return root.toString()
         }
 
+        private fun notifyImageReady(previewDataUrl: String, width: Int, height: Int) {
+            val root = JSONObject()
+            root.put("preview", previewDataUrl)
+            root.put("width", width)
+            root.put("height", height)
+            val js = "window.onOcrImageReady && window.onOcrImageReady(" +
+                JSONObject.quote(root.toString()) + ")"
+            evalJs(context, webView, js)
+        }
+
         private fun notifyResult(json: String) {
             val js = "window.onOcrResult && window.onOcrResult(" +
                 JSONObject.quote(json) + ")"
@@ -986,5 +1112,70 @@ class MainActivity : Activity() {
 private fun evalJs(context: Context, webView: WebView, js: String) {
     (context as? Activity)?.runOnUiThread {
         webView.evaluateJavascript(js, null)
+    }
+}
+
+/**
+ * 画像を「長い辺が maxSide 以下」になるよう、デコード時にサンプリングして
+ * 読み込む共通処理（背景写真・メンバー表 OCR で共用）。
+ * フル解像度のままデコードすると、大きなカメラ写真（数千万画素）では
+ * OutOfMemoryError でアプリが落ちてしまうため、画像の読み込みは必ず
+ * この経路を通す。EXIF の向きも反映する。失敗時は null を返し、
+ * 例外（Error を含む）は外へ出さない。
+ */
+private fun decodeImageDownscaled(
+    resolver: ContentResolver,
+    uri: Uri,
+    maxSide: Int
+): Bitmap? {
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longest / sample > maxSide) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+        applyExifOrientation(resolver, uri, decoded)
+    } catch (t: Throwable) {
+        // OutOfMemoryError などの Error も含めて握りつぶし、呼び出し側で
+        // エラーメッセージ表示に落とす（アプリを落とさない）
+        null
+    }
+}
+
+/** EXIF の回転情報を Bitmap に反映する（回転が不要／失敗したときは元のまま） */
+private fun applyExifOrientation(
+    resolver: ContentResolver,
+    uri: Uri,
+    bitmap: Bitmap
+): Bitmap {
+    return try {
+        var result = bitmap
+        resolver.openInputStream(uri)?.use { input ->
+            val exif = ExifInterface(input)
+            val orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL
+            )
+            val degrees = when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            if (degrees != 0f) {
+                val matrix = Matrix().apply { postRotate(degrees) }
+                val rotated = Bitmap.createBitmap(
+                    bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true
+                )
+                if (rotated !== bitmap) result = rotated
+            }
+        }
+        result
+    } catch (t: Throwable) {
+        bitmap
     }
 }

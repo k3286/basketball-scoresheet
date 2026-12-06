@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.49';
-var APP_VERSION_CODE = 50;
+var APP_VERSION = '1.50';
+var APP_VERSION_CODE = 51;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -3171,8 +3171,12 @@ document.addEventListener('click', function (e) {
 
 /* ---------- メンバー表のOCR取り込み（AndroidOcr ブリッジ） ----------
    大会で渡されるメンバー表（紙）を撮影／写真選択し、ネイティブ側
-   （MainActivity の OcrBridge）が ML Kit（日本語・モデル同梱版）で
-   読み取った行テキスト＋座標を window.onOcrResult(json) で受け取る。
+   （MainActivity の OcrBridge）が用意したプレビューで「読み取る範囲」を
+   枠で選んでから、ML Kit（日本語・モデル同梱版）で読み取った
+   行テキスト＋座標を window.onOcrResult(json) で受け取る。
+   範囲選択では、公式スコアシートの写真から片方のチームの選手表だけを
+   囲んで取り込むこともできる（パースはメンバー表形式とスコアシート
+   選手表形式の両対応）。
    行を y 座標で表の行にまとめ直し、背番号・氏名・ライセンス下3桁を抽出。
    登録前に必ず確認画面（モーダル）で編集でき、抽出できなかった生テキストは
    捨てずに「読み取れなかった行」として参考表示する。
@@ -3183,7 +3187,10 @@ var ocrRawTexts = [];  // データ行にできなかった生テキスト
 function ocrAvailable() {
   return !!(window.AndroidOcr &&
     typeof window.AndroidOcr.capture === 'function' &&
-    typeof window.AndroidOcr.pick === 'function');
+    typeof window.AndroidOcr.pick === 'function' &&
+    typeof window.AndroidOcr.recognizeFull === 'function' &&
+    typeof window.AndroidOcr.recognizeRegion === 'function' &&
+    typeof window.AndroidOcr.cancelImage === 'function');
 }
 
 /* 全角の数字・英字を半角へ（氏名の漢字・かなはそのまま） */
@@ -3249,6 +3256,41 @@ function ocrParseRow(cells) {
   return { no: no, name: nameParts.join(''), license: license };
 }
 
+/* 公式スコアシートの選手表の1行を解釈する。
+   列の並びは「No.（ライセンスNo.の下3桁を1桁ずつ記入するマス）／選手氏名／
+   No.（背番号）」で、ライセンスの数字はマスごとに別々のセルとして
+   読み取られることが多い。氏名より前にライセンスの下3桁（数字3桁分）、
+   氏名より後ろに背番号（1〜2桁）がある行だけをこの形式とみなす。
+   形式に合わない行は null を返し、従来のメンバー表形式の解釈に委ねる。 */
+function ocrParseSheetRow(cells) {
+  var tokens = ocrNormalize(cells.join(' ')).split(/[\s　]+/)
+    .filter(function (x) { return x !== ''; });
+  var nameIdx = [];
+  tokens.forEach(function (tok, i) {
+    if (!/^\d+$/.test(tok) && /[ぁ-んァ-ヶ一-龠々ー]/.test(tok)) nameIdx.push(i);
+  });
+  if (!nameIdx.length) return null;
+  var first = nameIdx[0], last = nameIdx[nameIdx.length - 1];
+  var leftDigits = '', rightNo = '';
+  tokens.forEach(function (tok, i) {
+    if (i < first) {
+      leftDigits += tok.replace(/[^\d]/g, '');
+    } else if (i > last && rightNo === '' && /^\d{1,2}$/.test(tok)) {
+      // 氏名より後ろの最初の1〜2桁が背番号（その先の出場時限・ファウル欄は見ない）
+      rightNo = tok;
+    }
+  });
+  if (leftDigits.length < 3 || rightNo === '') return null;
+  var nameParts = [];
+  for (var i = first; i <= last; i++) {
+    if (!/^\d+$/.test(tokens[i]) && /[ぁ-んァ-ヶ一-龠々ー]/.test(tokens[i])) {
+      nameParts.push(tokens[i]);
+    }
+  }
+  if (!nameParts.length) return null;
+  return { no: rightNo, name: nameParts.join(''), license: leftDigits.slice(-3) };
+}
+
 function openOcrSource(team) {
   ocrTeam = team;
   if (!ocrAvailable()) {
@@ -3277,6 +3319,138 @@ document.getElementById('ocrPick').addEventListener('click', function () {
 });
 document.getElementById('ocrSourceCancel').addEventListener('click', function () {
   document.getElementById('ocrSourceModal').classList.add('hidden');
+});
+
+/* ---------- 読み取る範囲の選択 ----------
+   ネイティブ側が用意したプレビュー画像を window.onOcrImageReady で受け取り、
+   写真の上で読み取る範囲を枠で選んでから OCR に進む。枠はドラッグで移動、
+   四隅と辺のつまみでリサイズできる。座標は画像に対する割合（0〜1）で保持し、
+   画面サイズが変わっても選び直しにならないようにする。 */
+var ocrCropRect = { l: 0.04, t: 0.05, r: 0.96, b: 0.95 };  // 選択中の範囲（割合）
+var ocrCropDrag = null;  // ドラッグ中の状態 {mode, startFx, startFy, orig}
+
+/* ネイティブ側からプレビュー画像が届いたら範囲選択画面を開く */
+window.onOcrImageReady = function (json) {
+  var data = null;
+  try { data = JSON.parse(json); } catch (e) { data = null; }
+  if (!data || !data.preview) {
+    voiceStatus('画像を開けませんでした（エラー 2）');
+    return;
+  }
+  ocrCropRect = { l: 0.04, t: 0.05, r: 0.96, b: 0.95 };
+  var img = document.getElementById('ocrCropImg');
+  img.onload = function () { layoutOcrCropRect(); };
+  img.src = data.preview;
+  document.getElementById('ocrCropModal').classList.remove('hidden');
+  if (img.complete && img.naturalWidth > 0) layoutOcrCropRect();
+};
+
+/* 割合で保持した範囲を、現在の表示サイズに合わせて枠に反映する */
+function layoutOcrCropRect() {
+  var stage = document.getElementById('ocrCropStage');
+  var w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  var rect = document.getElementById('ocrCropRect');
+  rect.style.left = (ocrCropRect.l * w) + 'px';
+  rect.style.top = (ocrCropRect.t * h) + 'px';
+  rect.style.width = ((ocrCropRect.r - ocrCropRect.l) * w) + 'px';
+  rect.style.height = ((ocrCropRect.b - ocrCropRect.t) * h) + 'px';
+}
+
+function closeOcrCrop() {
+  document.getElementById('ocrCropModal').classList.add('hidden');
+  // プレビュー画像を外してメモリを解放する
+  document.getElementById('ocrCropImg').removeAttribute('src');
+  ocrCropDrag = null;
+}
+
+/* ポインタ位置を、ステージに対する割合（0〜1）に変換する */
+function ocrCropPoint(e) {
+  var box = document.getElementById('ocrCropStage').getBoundingClientRect();
+  return {
+    fx: Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)),
+    fy: Math.min(1, Math.max(0, (e.clientY - box.top) / box.height))
+  };
+}
+
+var ocrCropStage = document.getElementById('ocrCropStage');
+ocrCropStage.addEventListener('pointerdown', function (e) {
+  var handle = e.target.dataset ? e.target.dataset.handle : null;
+  if (!handle && e.target.id !== 'ocrCropRect') return;
+  var p = ocrCropPoint(e);
+  ocrCropDrag = {
+    mode: handle || 'move',
+    startFx: p.fx, startFy: p.fy,
+    orig: { l: ocrCropRect.l, t: ocrCropRect.t, r: ocrCropRect.r, b: ocrCropRect.b }
+  };
+  if (e.pointerId !== undefined && ocrCropStage.setPointerCapture) {
+    try { ocrCropStage.setPointerCapture(e.pointerId); } catch (err) { /* 失敗しても続行 */ }
+  }
+  e.preventDefault();
+});
+ocrCropStage.addEventListener('pointermove', function (e) {
+  if (!ocrCropDrag) return;
+  var p = ocrCropPoint(e);
+  var dx = p.fx - ocrCropDrag.startFx, dy = p.fy - ocrCropDrag.startFy;
+  var o = ocrCropDrag.orig, m = ocrCropDrag.mode, MIN = 0.08;
+  var r = { l: o.l, t: o.t, r: o.r, b: o.b };
+  if (m === 'move') {
+    var w = o.r - o.l, h = o.b - o.t;
+    r.l = Math.min(1 - w, Math.max(0, o.l + dx));
+    r.t = Math.min(1 - h, Math.max(0, o.t + dy));
+    r.r = r.l + w;
+    r.b = r.t + h;
+  } else {
+    if (m.indexOf('w') >= 0) r.l = Math.min(o.r - MIN, Math.max(0, o.l + dx));
+    if (m.indexOf('e') >= 0) r.r = Math.max(o.l + MIN, Math.min(1, o.r + dx));
+    if (m.indexOf('n') >= 0) r.t = Math.min(o.b - MIN, Math.max(0, o.t + dy));
+    if (m.indexOf('s') >= 0) r.b = Math.max(o.t + MIN, Math.min(1, o.b + dy));
+  }
+  ocrCropRect = r;
+  layoutOcrCropRect();
+});
+function ocrCropEndDrag() { ocrCropDrag = null; }
+ocrCropStage.addEventListener('pointerup', ocrCropEndDrag);
+ocrCropStage.addEventListener('pointercancel', ocrCropEndDrag);
+window.addEventListener('resize', function () {
+  if (!document.getElementById('ocrCropModal').classList.contains('hidden')) {
+    layoutOcrCropRect();
+  }
+});
+
+/* スコアシートの写真向け：上半分／下半分（片方のチームの選手表）の下ごしらえ */
+document.getElementById('ocrCropTop').addEventListener('click', function () {
+  ocrCropRect = { l: 0.03, t: 0.02, r: 0.97, b: 0.50 };
+  layoutOcrCropRect();
+});
+document.getElementById('ocrCropBottom').addEventListener('click', function () {
+  ocrCropRect = { l: 0.03, t: 0.50, r: 0.97, b: 0.98 };
+  layoutOcrCropRect();
+});
+document.getElementById('ocrCropRun').addEventListener('click', function () {
+  var r = ocrCropRect;
+  closeOcrCrop();
+  voiceStatus('メンバー表を読み取っています…');
+  try {
+    window.AndroidOcr.recognizeRegion(r.l, r.t, r.r, r.b);
+  } catch (e) {
+    voiceStatus('読み取りを開始できませんでした');
+  }
+});
+document.getElementById('ocrCropFull').addEventListener('click', function () {
+  closeOcrCrop();
+  voiceStatus('メンバー表を読み取っています…');
+  try {
+    window.AndroidOcr.recognizeFull();
+  } catch (e) {
+    voiceStatus('読み取りを開始できませんでした');
+  }
+});
+document.getElementById('ocrCropCancel').addEventListener('click', function () {
+  closeOcrCrop();
+  try { window.AndroidOcr.cancelImage(); } catch (e) { /* 失敗しても戻る */ }
+  // 写真を選ぶ前の画面（撮影／選択）に戻る
+  document.getElementById('ocrSourceModal').classList.remove('hidden');
 });
 
 function ocrRowHtml(r) {
@@ -3379,7 +3553,8 @@ window.onOcrResult = function (json) {
   }
   var rows = [], raw = [];
   ocrGroupRows(lines).forEach(function (cells) {
-    var parsed = ocrParseRow(cells);
+    // スコアシートの選手表形式を先に試し、合わなければメンバー表形式で解釈する
+    var parsed = ocrParseSheetRow(cells) || ocrParseRow(cells);
     if (parsed) rows.push(parsed);
     else raw.push(cells.join(' '));
   });
