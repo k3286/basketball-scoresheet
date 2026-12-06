@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.52';
-var APP_VERSION_CODE = 53;
+var APP_VERSION = '1.53';
+var APP_VERSION_CODE = 54;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -3339,10 +3339,21 @@ function ocrGroupRows(lines) {
   });
 }
 
+/* 見出し・注記らしい行か（データ行にせず参考表示へ回す） */
+function ocrIsHeaderName(name) {
+  return /メンバー表|選手氏名|背番号|ライセンス|氏名|出場時限|ファウル|タイム|コーチ|大会|提出|Player/i.test(name);
+}
+
 /* 表の1行（セル文字列の配列）から 背番号・氏名・ライセンス下3桁 を抽出する。
-   背番号（1〜2桁の数）が取れない行はデータ行にせず null を返す。 */
+   全部そろっていなくても、読み取れた項目だけの部分行として拾う
+   （足りない項目は確認画面で手直しできる）。何も取れない行だけ null。 */
 function ocrParseRow(cells) {
   var tokens = ocrTokens(cells);
+  // ライセンスのマスが1桁ずつ読まれただけの行（数字だけが3つ以上）は
+  // 背番号ではなくライセンス下3桁として拾う
+  if (tokens.length >= 3 && tokens.every(function (t) { return /^\d$/.test(t); })) {
+    return { no: '', name: '', license: tokens.join('').slice(-3) };
+  }
   var no = '', license = '', nameParts = [];
   tokens.forEach(function (tok) {
     if (no === '' && /^\d{1,2}$/.test(tok)) {
@@ -3355,16 +3366,18 @@ function ocrParseRow(cells) {
       nameParts.push(tok);
     }
   });
-  if (no === '') return null;
-  return { no: no, name: nameParts.join(''), license: license };
+  var name = nameParts.join('');
+  if (ocrIsHeaderName(name)) return null;
+  if (no === '' && name === '' && license === '') return null;
+  return { no: no, name: name, license: license };
 }
 
 /* 公式スコアシートの選手表の1行を解釈する。
    列の並びは「No.（ライセンスNo.の下3桁を1桁ずつ記入するマス）／選手氏名／
    No.（背番号）」で、ライセンスの数字はマスごとに別々のセルとして
-   読み取られることが多い。氏名より前にライセンスの下3桁（数字3桁分）、
-   氏名より後ろに背番号（1〜2桁）がある行だけをこの形式とみなす。
-   形式に合わない行は null を返し、従来のメンバー表形式の解釈に委ねる。 */
+   読み取られることが多い。氏名が読めていれば、ライセンスや背番号が
+   欠けていても部分行として拾う（確認画面で手直しできる）。
+   氏名が無い行は null を返し、メンバー表形式の解釈に委ねる。 */
 function ocrParseSheetRow(cells) {
   var tokens = ocrTokens(cells);
   var nameIdx = [];
@@ -3382,15 +3395,23 @@ function ocrParseSheetRow(cells) {
       rightNo = tok;
     }
   });
-  if (leftDigits.length < 3 || rightNo === '') return null;
   var nameParts = [];
   for (var i = first; i <= last; i++) {
     if (!/^\d+$/.test(tokens[i]) && /[ぁ-んァ-ヶ一-龠々ー]/.test(tokens[i])) {
       nameParts.push(tokens[i]);
     }
   }
-  if (!nameParts.length) return null;
-  return { no: rightNo, name: nameParts.join(''), license: leftDigits.slice(-3) };
+  var name = nameParts.join('');
+  if (!name || ocrIsHeaderName(name)) return null;
+  // シート形式らしい手がかり（氏名より左にライセンス3桁分、または
+  // 氏名より右に背番号）が無い行は、メンバー表形式の解釈に委ねる。
+  // そうしないと「背番号・氏名・ライセンス」順の行を氏名だけの
+  // 部分行として横取りしてしまう
+  if (leftDigits.length < 3 && rightNo === '') return null;
+  // 氏名より左の数字は行番号＋ライセンス下3桁。3桁未満は行番号だけとみなし
+  // ライセンスにはしない
+  var license = leftDigits.length >= 3 ? leftDigits.slice(-3) : '';
+  return { no: rightNo, name: name, license: license };
 }
 
 function openOcrSource(team) {

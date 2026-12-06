@@ -767,6 +767,9 @@ class MainActivity : Activity() {
             // OCR 前処理で拡大する目安の幅（px）。これより狭い画像は
             // 文字が小さくて読みにくいので、長辺 OCR_MAX_SIDE を上限に拡大する
             const val OCR_MIN_WIDTH = 1500
+            // 前処理後の画像の画素数の上限。長辺だけでは正方形に近い
+            // 画像でメモリを使いすぎるため、面積でも頭打ちにする
+            const val OCR_MAX_PIXELS = 8_000_000L
             // 範囲選択画面のプレビュー画像の長い辺の上限（px）
             const val PREVIEW_MAX_SIDE = 1200
             // これより小さい範囲指定は全体の読み取りとして扱う（割合）
@@ -1033,23 +1036,29 @@ class MainActivity : Activity() {
         /**
          * OCR 前処理：暗い写真・小さい文字でも読み取りやすくする。
          * 選手表を範囲選択しても文字が小さい場合や、暗い場所で斜めに
-         * 撮った手書きの表では、そのままでは ML Kit がほとんど読めない
-         * ことがあるため、認識の直前に次を行う。
+         * 撮った表では、そのままでは ML Kit がほとんど読めないことが
+         * あるため、認識の直前に次を行う。
          * - 幅が 1500px 未満なら拡大する（最大2倍。ただし拡大後の長辺は
-         *   3000px までとし、メモリを使いすぎない）
-         * - グレースケール化＋コントラスト強調（紙と手書き文字の
-         *   明暗差を広げる）
+         *   3000px・画素数は OCR_MAX_PIXELS までとし、メモリを使いすぎない。
+         *   元画像が上限を超える場合は上限に収まるよう縮小する）
+         * - グレースケール化＋コントラスト強調（紙と文字の明暗差を広げる）
          * 失敗したら元の画像をそのまま返す（例外は外へ出さない）。
          * 返した画像が元と別物なら、呼び出し側で解放すること。
          */
         private fun preprocessForOcr(src: Bitmap): Bitmap {
             return try {
                 val longSide = maxOf(src.width, src.height)
-                val scale = if (src.width >= OCR_MIN_WIDTH) 1f else minOf(
+                var scale = if (src.width >= OCR_MIN_WIDTH) 1f else minOf(
                     2f,
-                    OCR_MIN_WIDTH.toFloat() / src.width,
-                    OCR_MAX_SIDE.toFloat() / longSide
-                ).coerceAtLeast(1f)
+                    OCR_MIN_WIDTH.toFloat() / src.width
+                )
+                // 長辺と画素数の上限に収める（拡大・縮小のどちらでも効かせる）
+                scale = minOf(scale, OCR_MAX_SIDE.toFloat() / longSide)
+                val pixels = src.width.toLong() * src.height.toLong()
+                val pixelScale = kotlin.math.sqrt(
+                    OCR_MAX_PIXELS.toDouble() / pixels.toDouble()
+                ).toFloat()
+                scale = minOf(scale, pixelScale)
                 val w = (src.width * scale).toInt().coerceAtLeast(1)
                 val h = (src.height * scale).toInt().coerceAtLeast(1)
                 val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -1078,44 +1087,97 @@ class MainActivity : Activity() {
          * 切り出し元の全体画像）。どちらの解放もこのメソッドが引き受ける。
          * 例外（OutOfMemoryError などの Error を含む）はすべてエラー通知に
          * 落とし、アプリは落とさない。
+         *
+         * 前処理した画像と元の画像（前処理なし）の両方で認識し、読み取れた
+         * 行が多い方を採用する。前処理が原因で認識自体が失敗する端末・画像
+         * でも、従来どおりの読み取りで拾えるようにするため。
          */
         private fun startRecognition(target: Bitmap, extra: Bitmap?) {
+            val prepared = preprocessForOcr(target)
+            if (prepared === target) {
+                recognizeOnce(target) { ok, json ->
+                    finishRecognition(target, extra, prepared, if (ok) json else null)
+                }
+                return
+            }
+            // 前処理あり／なしの両方で認識し、読み取れた行が多い方を採用する。
+            // どちらか一方で認識自体が失敗しても、もう一方で拾えるようにする
+            // （逐次実行なので、同時に保持する画像は増えない）。
+            recognizeOnce(prepared) { preparedOk, preparedJson ->
+                recognizeOnce(target) { originalOk, originalJson ->
+                    val best = when {
+                        preparedOk && originalOk ->
+                            if (lineCount(originalJson) > lineCount(preparedJson)) {
+                                originalJson
+                            } else {
+                                preparedJson
+                            }
+                        preparedOk -> preparedJson
+                        originalOk -> originalJson
+                        else -> null
+                    }
+                    finishRecognition(target, extra, prepared, best)
+                }
+            }
+        }
+
+        /** 認識結果JSONの行数（比較用。読めなければ0） */
+        private fun lineCount(json: String?): Int {
+            if (json == null) return 0
+            return try {
+                JSONObject(json).optJSONArray("lines")?.length() ?: 0
+            } catch (t: Throwable) {
+                0
+            }
+        }
+
+        /**
+         * 画像1枚を認識する。結果は (成功か, 行JSON) で1回だけ返す。
+         * 画像の解放は呼び出し側の責任（ここでは解放しない）。
+         */
+        private fun recognizeOnce(
+            bitmap: Bitmap,
+            done: (Boolean, String?) -> Unit
+        ) {
             var recognizer: TextRecognizer? = null
-            var prepared: Bitmap? = null
-            fun cleanup() {
-                val p = prepared
-                if (p != null && p !== target) recycleQuietly(p)
-                recycleQuietly(target)
-                if (extra != null) recycleQuietly(extra)
+            val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+            fun finish(ok: Boolean, json: String?) {
+                if (!finished.compareAndSet(false, true)) return
+                try {
+                    recognizer?.close()
+                } catch (e: Throwable) {
+                    // クローズ時の例外は無視する
+                }
+                done(ok, json)
             }
             try {
-                val p = preprocessForOcr(target)
-                prepared = p
-                val image = InputImage.fromBitmap(p, 0)
+                val image = InputImage.fromBitmap(bitmap, 0)
                 val r = TextRecognition.getClient(
                     JapaneseTextRecognizerOptions.Builder().build()
                 )
                 recognizer = r
                 r.process(image)
                     .addOnSuccessListener { visionText ->
-                        r.close()
-                        cleanup()
-                        notifyResult(buildLinesJson(visionText))
+                        finish(true, buildLinesJson(visionText))
                     }
-                    .addOnFailureListener {
-                        r.close()
-                        cleanup()
-                        notifyError(ERROR_RECOGNITION_FAILED)
-                    }
+                    .addOnFailureListener { finish(false, null) }
             } catch (t: Throwable) {
-                try {
-                    recognizer?.close()
-                } catch (e: Throwable) {
-                    // クローズ時の例外は無視する
-                }
-                cleanup()
-                notifyError(ERROR_RECOGNITION_FAILED)
+                finish(false, null)
             }
+        }
+
+        /** 認識の後始末：画像を解放してから結果（またはエラー）を JS へ返す */
+        private fun finishRecognition(
+            target: Bitmap,
+            extra: Bitmap?,
+            prepared: Bitmap,
+            json: String?
+        ) {
+            if (prepared !== target) recycleQuietly(prepared)
+            recycleQuietly(target)
+            if (extra != null && extra !== target) recycleQuietly(extra)
+            if (json != null) notifyResult(json)
+            else notifyError(ERROR_RECOGNITION_FAILED)
         }
 
         /** 認識結果を行単位（テキスト＋bounding box）の JSON にする */
