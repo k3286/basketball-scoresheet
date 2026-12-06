@@ -1095,16 +1095,16 @@ class MainActivity : Activity() {
         private fun startRecognition(target: Bitmap, extra: Bitmap?) {
             val prepared = preprocessForOcr(target)
             if (prepared === target) {
-                recognizeOnce(target) { ok, json ->
-                    finishRecognition(target, extra, prepared, if (ok) json else null)
+                recognizeOnce(target) { ok, json, detail ->
+                    finishRecognition(target, extra, prepared, if (ok) json else null, detail)
                 }
                 return
             }
             // 前処理あり／なしの両方で認識し、読み取れた行が多い方を採用する。
             // どちらか一方で認識自体が失敗しても、もう一方で拾えるようにする
             // （逐次実行なので、同時に保持する画像は増えない）。
-            recognizeOnce(prepared) { preparedOk, preparedJson ->
-                recognizeOnce(target) { originalOk, originalJson ->
+            recognizeOnce(prepared) { preparedOk, preparedJson, preparedDetail ->
+                recognizeOnce(target) { originalOk, originalJson, originalDetail ->
                     val best = when {
                         preparedOk && originalOk ->
                             if (lineCount(originalJson) > lineCount(preparedJson)) {
@@ -1116,7 +1116,7 @@ class MainActivity : Activity() {
                         originalOk -> originalJson
                         else -> null
                     }
-                    finishRecognition(target, extra, prepared, best)
+                    finishRecognition(target, extra, prepared, best, originalDetail ?: preparedDetail)
                 }
             }
         }
@@ -1137,18 +1137,18 @@ class MainActivity : Activity() {
          */
         private fun recognizeOnce(
             bitmap: Bitmap,
-            done: (Boolean, String?) -> Unit
+            done: (Boolean, String?, String?) -> Unit
         ) {
             var recognizer: TextRecognizer? = null
             val finished = java.util.concurrent.atomic.AtomicBoolean(false)
-            fun finish(ok: Boolean, json: String?) {
+            fun finish(ok: Boolean, json: String?, detail: String? = null) {
                 if (!finished.compareAndSet(false, true)) return
                 try {
                     recognizer?.close()
                 } catch (e: Throwable) {
                     // クローズ時の例外は無視する
                 }
-                done(ok, json)
+                done(ok, json, detail)
             }
             try {
                 val image = InputImage.fromBitmap(bitmap, 0)
@@ -1160,24 +1160,32 @@ class MainActivity : Activity() {
                     .addOnSuccessListener { visionText ->
                         finish(true, buildLinesJson(visionText))
                     }
-                    .addOnFailureListener { finish(false, null) }
+                    .addOnFailureListener { e -> finish(false, null, errorTag(e)) }
             } catch (t: Throwable) {
-                finish(false, null)
+                finish(false, null, errorTag(t))
             }
         }
 
         /** 認識の後始末：画像を解放してから結果（またはエラー）を JS へ返す */
+        /** 例外の種類を短い符号にする（エラー表示の切り分け用） */
+        private fun errorTag(t: Throwable): String {
+            val name = t.javaClass.simpleName
+            val code = (t as? com.google.mlkit.common.MlKitException)?.errorCode
+            return if (code != null) name + "/" + code else name
+        }
+
         private fun finishRecognition(
             target: Bitmap,
             extra: Bitmap?,
             prepared: Bitmap,
-            json: String?
+            json: String?,
+            detail: String? = null
         ) {
             if (prepared !== target) recycleQuietly(prepared)
             recycleQuietly(target)
             if (extra != null && extra !== target) recycleQuietly(extra)
             if (json != null) notifyResult(json)
-            else notifyError(ERROR_RECOGNITION_FAILED)
+            else notifyError(ERROR_RECOGNITION_FAILED, detail)
         }
 
         /** 認識結果を行単位（テキスト＋bounding box）の JSON にする */
@@ -1216,8 +1224,9 @@ class MainActivity : Activity() {
             evalJs(context, webView, js)
         }
 
-        private fun notifyError(code: Int) {
-            val js = "window.onOcrError && window.onOcrError(" + code + ")"
+        private fun notifyError(code: Int, detail: String? = null) {
+            val arg = if (detail == null) "" else ", " + JSONObject.quote(detail)
+            val js = "window.onOcrError && window.onOcrError(" + code + arg + ")"
             evalJs(context, webView, js)
         }
     }

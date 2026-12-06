@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.53';
-var APP_VERSION_CODE = 54;
+var APP_VERSION = '1.54';
+var APP_VERSION_CODE = 55;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -3915,7 +3915,7 @@ window.onOcrResult = function (json) {
   ocrRawTexts = raw;
   openOcrModal(rows);
 };
-window.onOcrError = function (code) {
+window.onOcrError = function (code, detail) {
   if (code === 1) {
     voiceStatus('メンバー表の取り込みをキャンセルしました');
     return;
@@ -3924,7 +3924,7 @@ window.onOcrError = function (code) {
   if (code === 2) msg = '画像を開けませんでした';
   else if (code === 4) msg = 'カメラ／写真のアプリが見つかりませんでした';
   else msg = 'メンバー表の文字を読み取れませんでした。明るい場所で、表がまっすぐ写るように撮り直してください';
-  voiceStatus(msg + '（エラー ' + code + '）');
+  voiceStatus(msg + '（エラー ' + code + (detail ? '：' + detail : '') + '）');
 };
 
 /* ---------- 起動時のバインダー表紙 ----------
