@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.50';
-var APP_VERSION_CODE = 51;
+var APP_VERSION = '1.51';
+var APP_VERSION_CODE = 52;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -3324,10 +3324,46 @@ document.getElementById('ocrSourceCancel').addEventListener('click', function ()
 /* ---------- 読み取る範囲の選択 ----------
    ネイティブ側が用意したプレビュー画像を window.onOcrImageReady で受け取り、
    写真の上で読み取る範囲を枠で選んでから OCR に進む。枠はドラッグで移動、
-   四隅と辺のつまみでリサイズできる。座標は画像に対する割合（0〜1）で保持し、
-   画面サイズが変わっても選び直しにならないようにする。 */
+   四隅と辺のつまみでリサイズできる。写真はピンチで拡大でき、
+   拡大中は枠の外側のドラッグで表示位置を動かせる。座標は画像に対する
+   割合（0〜1）で保持し、拡大状態や画面サイズに影響されない。 */
 var ocrCropRect = { l: 0.04, t: 0.05, r: 0.96, b: 0.95 };  // 選択中の範囲（割合）
-var ocrCropDrag = null;  // ドラッグ中の状態 {mode, startFx, startFy, orig}
+var ocrCropView = { scale: 1, tx: 0, ty: 0 };  // プレビューの拡大率と表示位置(px)
+var ocrCropDrag = null;  // 1本指操作の状態（枠移動／リサイズ／パン）
+var ocrCropPointers = {};  // 操作中のポインタ {pointerId: {x, y}}
+var ocrCropPinch = null;  // 2本指ピンチ開始時の状態
+var ocrCropLastTap = null;  // ダブルタップ判定用
+
+function ocrCropClamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+function ocrCropStageBox() {
+  return document.getElementById('ocrCropStage').getBoundingClientRect();
+}
+function ocrCropPointerCount() { return Object.keys(ocrCropPointers).length; }
+
+/* 拡大・パンの範囲を、写真が表示枠を覆う範囲に収める */
+function clampOcrCropView() {
+  var stage = document.getElementById('ocrCropStage');
+  var w = stage.clientWidth, h = stage.clientHeight;
+  ocrCropView.scale = ocrCropClamp(ocrCropView.scale, 1, 5);
+  if (!w || !h || ocrCropView.scale <= 1) {
+    ocrCropView.scale = Math.max(1, ocrCropView.scale);
+    if (ocrCropView.scale <= 1) { ocrCropView.tx = 0; ocrCropView.ty = 0; }
+    return;
+  }
+  ocrCropView.tx = ocrCropClamp(ocrCropView.tx, w * (1 - ocrCropView.scale), 0);
+  ocrCropView.ty = ocrCropClamp(ocrCropView.ty, h * (1 - ocrCropView.scale), 0);
+}
+function layoutOcrCropView() {
+  clampOcrCropView();
+  var zoom = document.getElementById('ocrCropZoom');
+  zoom.style.transform = 'translate(' + ocrCropView.tx + 'px,' + ocrCropView.ty +
+    'px) scale(' + ocrCropView.scale + ')';
+  zoom.style.setProperty('--ocr-zoom', ocrCropView.scale);
+}
+function resetOcrCropView() {
+  ocrCropView = { scale: 1, tx: 0, ty: 0 };
+  layoutOcrCropView();
+}
 
 /* ネイティブ側からプレビュー画像が届いたら範囲選択画面を開く */
 window.onOcrImageReady = function (json) {
@@ -3338,16 +3374,30 @@ window.onOcrImageReady = function (json) {
     return;
   }
   ocrCropRect = { l: 0.04, t: 0.05, r: 0.96, b: 0.95 };
+  ocrCropDrag = null;
+  ocrCropPointers = {};
+  ocrCropPinch = null;
+  ocrCropLastTap = null;
   var img = document.getElementById('ocrCropImg');
+  var stage = document.getElementById('ocrCropStage');
+  if (data.width > 0 && data.height > 0) {
+    stage.style.aspectRatio = data.width + ' / ' + data.height;
+  }
   img.onload = function () { layoutOcrCropRect(); };
   img.src = data.preview;
   document.getElementById('ocrCropModal').classList.remove('hidden');
+  resetOcrCropView();
   if (img.complete && img.naturalWidth > 0) layoutOcrCropRect();
 };
 
-/* 割合で保持した範囲を、現在の表示サイズに合わせて枠に反映する */
+/* 割合で保持した範囲を、現在の表示サイズに合わせて枠に反映する。
+   枠は拡大用レイヤーの中にあるため、写真・暗転と一緒に拡大／移動する。 */
 function layoutOcrCropRect() {
   var stage = document.getElementById('ocrCropStage');
+  var img = document.getElementById('ocrCropImg');
+  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+    stage.style.aspectRatio = img.naturalWidth + ' / ' + img.naturalHeight;
+  }
   var w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
   var rect = document.getElementById('ocrCropRect');
@@ -3355,6 +3405,7 @@ function layoutOcrCropRect() {
   rect.style.top = (ocrCropRect.t * h) + 'px';
   rect.style.width = ((ocrCropRect.r - ocrCropRect.l) * w) + 'px';
   rect.style.height = ((ocrCropRect.b - ocrCropRect.t) * h) + 'px';
+  layoutOcrCropView();
 }
 
 function closeOcrCrop() {
@@ -3362,34 +3413,104 @@ function closeOcrCrop() {
   // プレビュー画像を外してメモリを解放する
   document.getElementById('ocrCropImg').removeAttribute('src');
   ocrCropDrag = null;
+  ocrCropPointers = {};
+  ocrCropPinch = null;
+  ocrCropLastTap = null;
+  ocrCropView = { scale: 1, tx: 0, ty: 0 };
 }
 
-/* ポインタ位置を、ステージに対する割合（0〜1）に変換する */
+/* ポインタ位置を、拡大状態を差し引いた画像に対する割合（0〜1）に変換する */
 function ocrCropPoint(e) {
-  var box = document.getElementById('ocrCropStage').getBoundingClientRect();
+  var box = ocrCropStageBox();
+  var scale = ocrCropView.scale || 1;
   return {
-    fx: Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)),
-    fy: Math.min(1, Math.max(0, (e.clientY - box.top) / box.height))
+    fx: ocrCropClamp(((e.clientX - box.left) - ocrCropView.tx) / (box.width * scale), 0, 1),
+    fy: ocrCropClamp(((e.clientY - box.top) - ocrCropView.ty) / (box.height * scale), 0, 1)
+  };
+}
+function ocrCropPinchState() {
+  var ids = Object.keys(ocrCropPointers);
+  if (ids.length < 2) return null;
+  var a = ocrCropPointers[ids[0]], b = ocrCropPointers[ids[1]];
+  var box = ocrCropStageBox();
+  return {
+    distance: Math.hypot(b.x - a.x, b.y - a.y),
+    cx: (a.x + b.x) / 2 - box.left,
+    cy: (a.y + b.y) / 2 - box.top
   };
 }
 
 var ocrCropStage = document.getElementById('ocrCropStage');
 ocrCropStage.addEventListener('pointerdown', function (e) {
+  var id = e.pointerId === undefined ? 'mouse' : e.pointerId;
+  ocrCropPointers[id] = { x: e.clientX, y: e.clientY };
+  if (ocrCropStage.setPointerCapture) {
+    try { ocrCropStage.setPointerCapture(id); } catch (err) { /* 失敗しても続行 */ }
+  }
+  if (ocrCropPointerCount() === 2) {
+    // 枠操作の途中で2本目が触れたら、枠は開始位置に戻してピンチへ切り替える
+    if (ocrCropDrag && ocrCropDrag.orig) {
+      ocrCropRect = { l: ocrCropDrag.orig.l, t: ocrCropDrag.orig.t,
+        r: ocrCropDrag.orig.r, b: ocrCropDrag.orig.b };
+      layoutOcrCropRect();
+    }
+    var pinch = ocrCropPinchState();
+    ocrCropPinch = {
+      distance: Math.max(1, pinch.distance), cx: pinch.cx, cy: pinch.cy,
+      view: { scale: ocrCropView.scale, tx: ocrCropView.tx, ty: ocrCropView.ty }
+    };
+    ocrCropDrag = null;
+    ocrCropLastTap = null;
+    e.preventDefault();
+    return;
+  }
+  if (ocrCropPointerCount() > 2) { e.preventDefault(); return; }
   var handle = e.target.dataset ? e.target.dataset.handle : null;
-  if (!handle && e.target.id !== 'ocrCropRect') return;
   var p = ocrCropPoint(e);
   ocrCropDrag = {
-    mode: handle || 'move',
+    pointerId: id,
+    mode: handle || (e.target.id === 'ocrCropRect' ? 'move' : 'pan'),
     startFx: p.fx, startFy: p.fy,
-    orig: { l: ocrCropRect.l, t: ocrCropRect.t, r: ocrCropRect.r, b: ocrCropRect.b }
+    startX: e.clientX, startY: e.clientY,
+    startTime: Date.now(), moved: false,
+    orig: { l: ocrCropRect.l, t: ocrCropRect.t, r: ocrCropRect.r, b: ocrCropRect.b },
+    view: { scale: ocrCropView.scale, tx: ocrCropView.tx, ty: ocrCropView.ty }
   };
-  if (e.pointerId !== undefined && ocrCropStage.setPointerCapture) {
-    try { ocrCropStage.setPointerCapture(e.pointerId); } catch (err) { /* 失敗しても続行 */ }
-  }
   e.preventDefault();
 });
 ocrCropStage.addEventListener('pointermove', function (e) {
-  if (!ocrCropDrag) return;
+  var id = e.pointerId === undefined ? 'mouse' : e.pointerId;
+  if (ocrCropPointers[id]) ocrCropPointers[id] = { x: e.clientX, y: e.clientY };
+  if (ocrCropPinch) {
+    var pinch = ocrCropPinchState();
+    if (!pinch) return;
+    var start = ocrCropPinch, base = start.view;
+    var scale = ocrCropClamp(base.scale * pinch.distance / start.distance, 1, 5);
+    // ピンチ開始時に中心の下にあった画像上の点を、現在の中心の下に保つ
+    var imageX = (start.cx - base.tx) / base.scale;
+    var imageY = (start.cy - base.ty) / base.scale;
+    ocrCropView = {
+      scale: scale,
+      tx: pinch.cx - imageX * scale,
+      ty: pinch.cy - imageY * scale
+    };
+    layoutOcrCropView();
+    e.preventDefault();
+    return;
+  }
+  if (!ocrCropDrag || ocrCropDrag.pointerId !== id) return;
+  if (Math.hypot(e.clientX - ocrCropDrag.startX, e.clientY - ocrCropDrag.startY) > 8) {
+    ocrCropDrag.moved = true;
+  }
+  if (ocrCropDrag.mode === 'pan') {
+    if (ocrCropView.scale > 1) {
+      ocrCropView.tx = ocrCropDrag.view.tx + e.clientX - ocrCropDrag.startX;
+      ocrCropView.ty = ocrCropDrag.view.ty + e.clientY - ocrCropDrag.startY;
+      layoutOcrCropView();
+    }
+    e.preventDefault();
+    return;
+  }
   var p = ocrCropPoint(e);
   var dx = p.fx - ocrCropDrag.startFx, dy = p.fy - ocrCropDrag.startFy;
   var o = ocrCropDrag.orig, m = ocrCropDrag.mode, MIN = 0.08;
@@ -3408,16 +3529,59 @@ ocrCropStage.addEventListener('pointermove', function (e) {
   }
   ocrCropRect = r;
   layoutOcrCropRect();
+  e.preventDefault();
 });
-function ocrCropEndDrag() { ocrCropDrag = null; }
-ocrCropStage.addEventListener('pointerup', ocrCropEndDrag);
-ocrCropStage.addEventListener('pointercancel', ocrCropEndDrag);
+function ocrCropEndPointer(e, cancelled) {
+  var id = e.pointerId === undefined ? 'mouse' : e.pointerId;
+  var wasPinch = !!ocrCropPinch;
+  delete ocrCropPointers[id];
+  if (wasPinch) {
+    ocrCropPinch = null;
+    ocrCropLastTap = null;
+    // 片指が残ったら、その位置からパンへ滑らかに引き継ぐ
+    var ids = Object.keys(ocrCropPointers);
+    if (ids.length === 1) {
+      var rest = ocrCropPointers[ids[0]];
+      ocrCropDrag = {
+        pointerId: ids[0], mode: 'pan',
+        startX: rest.x, startY: rest.y, startTime: Date.now(), moved: true,
+        view: { scale: ocrCropView.scale, tx: ocrCropView.tx, ty: ocrCropView.ty }
+      };
+    } else {
+      ocrCropDrag = null;
+    }
+    return;
+  }
+  if (!ocrCropDrag || ocrCropDrag.pointerId !== id) return;
+  var drag = ocrCropDrag;
+  ocrCropDrag = null;
+  // 枠の外側をダブルタップ：拡大中はリセット、等倍ではその場所を拡大
+  if (!cancelled && drag.mode === 'pan' && !drag.moved &&
+      Date.now() - drag.startTime < 350) {
+    var now = Date.now();
+    if (ocrCropLastTap && now - ocrCropLastTap.time < 400 &&
+        Math.hypot(e.clientX - ocrCropLastTap.x, e.clientY - ocrCropLastTap.y) < 48) {
+      ocrCropLastTap = null;
+      if (ocrCropView.scale > 1.01) {
+        resetOcrCropView();
+      } else {
+        var box = ocrCropStageBox();
+        var x = e.clientX - box.left, y = e.clientY - box.top, scale = 2.5;
+        ocrCropView = { scale: scale, tx: x * (1 - scale), ty: y * (1 - scale) };
+        layoutOcrCropView();
+      }
+    } else {
+      ocrCropLastTap = { time: now, x: e.clientX, y: e.clientY };
+    }
+  }
+}
+ocrCropStage.addEventListener('pointerup', function (e) { ocrCropEndPointer(e, false); });
+ocrCropStage.addEventListener('pointercancel', function (e) { ocrCropEndPointer(e, true); });
 window.addEventListener('resize', function () {
   if (!document.getElementById('ocrCropModal').classList.contains('hidden')) {
     layoutOcrCropRect();
   }
 });
-
 /* スコアシートの写真向け：上半分／下半分（片方のチームの選手表）の下ごしらえ */
 document.getElementById('ocrCropTop').addEventListener('click', function () {
   ocrCropRect = { l: 0.03, t: 0.02, r: 0.97, b: 0.50 };

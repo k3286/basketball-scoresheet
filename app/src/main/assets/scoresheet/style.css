@@ -382,20 +382,31 @@ button.practice-open {
   border-radius: 8px; font-size: 13px; color: #444;
 }
 #ocrCropStage {
-  position: relative; width: 100%; margin: 6px 0 12px; overflow: hidden;
+  position: relative; width: 100%; aspect-ratio: 3 / 4;
+  margin: 6px 0 12px; overflow: hidden;
   background: #222; user-select: none; -webkit-user-select: none;
 }
-#ocrCropStage, #ocrCropRect, .ocr-handle { touch-action: none; }
-#ocrCropImg { display: block; width: 100%; height: auto; pointer-events: none; }
+#ocrCropStage, #ocrCropZoom, #ocrCropRect, .ocr-handle { touch-action: none; }
+#ocrCropZoom {
+  position: absolute; inset: 0; transform-origin: 0 0;
+  will-change: transform;
+}
+#ocrCropImg {
+  display: block; width: 100%; height: 100%; pointer-events: none;
+}
 #ocrCropRect {
   position: absolute; box-sizing: border-box; cursor: move;
-  border: 2px solid var(--accent);
+  border: calc(2px / var(--ocr-zoom, 1)) solid var(--accent);
   box-shadow: 0 0 0 9999px rgba(0,0,0,.38);
 }
 .ocr-handle {
-  position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px;
-  background: #fff; border: 2px solid var(--accent); border-radius: 50%;
-  box-sizing: border-box; z-index: 2;
+  position: absolute;
+  width: calc(30px / var(--ocr-zoom, 1));
+  height: calc(30px / var(--ocr-zoom, 1));
+  margin: calc(-15px / var(--ocr-zoom, 1)) 0 0 calc(-15px / var(--ocr-zoom, 1));
+  background: #fff;
+  border: calc(2px / var(--ocr-zoom, 1)) solid var(--accent);
+  border-radius: 50%; box-sizing: border-box; z-index: 2;
 }
 .ocr-handle[data-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
 .ocr-handle[data-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
