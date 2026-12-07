@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.55';
-var APP_VERSION_CODE = 56;
+var APP_VERSION = '1.56';
+var APP_VERSION_CODE = 57;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -181,8 +181,7 @@ function foulsByWho(teamKey) {
   return map;
 }
 function totalScore(team) {
-  return S.events.filter(function (e) { return e.team === team; })
-    .reduce(function (a, e) { return a + e.pts; }, 0);
+  return scoreOfState(S, team);
 }
 function playerFouls(team, idx) {
   return S.fouls.filter(function (f) { return f.team === team && f.who === idx; });
@@ -197,12 +196,26 @@ function recordBadgesHtml(t, i, fc) {
 }
 
 /* ---------- タブ切り替え ---------- */
+/* 固定帯の位置合わせ：タブ帯はアプリバーの真下に張り付く。アプリバーの高さは
+   端末のフォント等で変わるため、固定値（45px）ではなく実測値を CSS 変数に入れる
+   （固定値のままだと、実測49pxの環境でタブ帯の上端がアプリバーの裏に隠れた） */
+function syncAppbarHeight() {
+  var bar = document.getElementById('appbar');
+  if (bar && bar.offsetHeight) {
+    document.documentElement.style.setProperty('--appbar-h', bar.offsetHeight + 'px');
+  }
+}
+syncAppbarHeight();
+window.addEventListener('resize', syncAppbarHeight);
+window.addEventListener('load', syncAppbarHeight);
 document.querySelectorAll('#tabs button').forEach(function (b) {
   b.addEventListener('click', function () {
     document.querySelectorAll('#tabs button').forEach(function (x) { x.classList.remove('active'); });
     b.classList.add('active');
     document.querySelectorAll('.tabpage').forEach(function (p) { p.classList.remove('active'); });
     document.getElementById('tab-' + b.dataset.tab).classList.add('active');
+    /* タブを切り替えたら先頭から見えるようにする（前のタブのスクロール位置を引き継がない） */
+    window.scrollTo(0, 0);
     if (b.dataset.tab === 'sheet') renderSheet();
     if (b.dataset.tab === 'record') renderRecord();
     if (b.dataset.tab === 'fix') renderFix();
@@ -495,7 +508,6 @@ function loadRosterLib() {
   return Array.isArray(v) ? v : [];
 }
 function writeRosterLib(lib) { writeJson(ROSTER_LIB_KEY, lib); }
-function copyTeam(team) { return deepCopy(team); }
 function saveRosterToLib(t) {
   var team = S.teams[t];
   var label = team.name || ('チーム' + t);
@@ -504,9 +516,9 @@ function saveRosterToLib(t) {
   lib.forEach(function (e, i) { if ((e.team.name || '') === (team.name || '')) idx = i; });
   if (idx >= 0) {
     if (!confirm('「' + label + '」の名簿はすでに保存されています。いまの内容で上書きしますか？')) return;
-    lib[idx] = { savedAt: new Date().toISOString(), team: copyTeam(team) };
+    lib[idx] = { savedAt: new Date().toISOString(), team: deepCopy(team) };
   } else {
-    lib.unshift({ savedAt: new Date().toISOString(), team: copyTeam(team) });
+    lib.unshift({ savedAt: new Date().toISOString(), team: deepCopy(team) });
   }
   writeRosterLib(lib.slice(0, 20));
   alert('名簿を保存しました：' + label);
@@ -554,7 +566,7 @@ function applyRoster(team) {
   var cur = S.teams[t];
   var has = cur.name || cur.players.some(function (p) { return p.name || p.no; });
   if (has && !confirm('チーム' + t + 'には入力済みの名簿があります。呼び出した名簿で上書きしますか？')) return;
-  S.teams[t] = copyTeam(team);
+  S.teams[t] = deepCopy(team);
   save();
   renderRoster();
   renderRecord();
@@ -764,13 +776,17 @@ function confirmOutPlayer(team, idx) {
   return confirm((p.no ? p.no + '番 ' : '') + (p.name || 'この選手') +
     ' は5ファウルで退場しています。\nこのまま記録しますか？');
 }
+/* 得点・ファウルを記録した選手は出場扱いにする（Player in の印。
+   既に出場マークがある場合は、最初に入ったクォーターを保つ） */
+function markPlayerIn(team, idx) {
+  var part = S.participation[team][idx] || (S.participation[team][idx] = {});
+  if (!part['in']) part['in'] = S.quarter;
+}
 function addScore(team, idx, pts) {
   if (!confirmOutPlayer(team, idx)) return false;
   snapshot();
   S.events.push({ team: team, idx: idx, no: S.teams[team].players[idx].no, pts: pts, q: S.quarter, seq: nextSeq() });
-  // 得点した選手は出場扱い（Player in の印）
-  var part = S.participation[team][idx] || (S.participation[team][idx] = {});
-  if (!part['in']) part['in'] = S.quarter;
+  markPlayerIn(team, idx);
   save(); renderRecord(); renderSheet();
   return true;
 }
@@ -778,10 +794,7 @@ function addFoul(team, who, type) {
   if (typeof who === 'number' && !confirmOutPlayer(team, who)) return false;
   snapshot();
   S.fouls.push({ team: team, who: who, type: type, q: S.quarter, seq: nextSeq() });
-  if (typeof who === 'number') {
-    var part = S.participation[team][who] || (S.participation[team][who] = {});
-    if (!part['in']) part['in'] = S.quarter;
-  }
+  if (typeof who === 'number') markPlayerIn(team, who);
   save(); renderRecord(); renderSheet();
   return true;
 }
@@ -1150,10 +1163,7 @@ function openEdit(it) {
       '<label class="flabel">クォーター<select id="efQ">' + quarterOptions(e.q) + '</select></label>';
   } else if (it.kind === 'foul') {
     var f = S.fouls[it.i];
-    var whoOpts = S.teams[f.team].players.map(function (p, i) {
-      var label = '#' + (p.no || '―') + ' ' + (p.name || '（未登録）');
-      return '<option value="' + i + '"' + (f.who === i ? ' selected' : '') + '>' + esc(label) + '</option>';
-    }).join('') +
+    var whoOpts = playerOptions(f.team, typeof f.who === 'number' ? f.who : -1) +
       '<option value="coach"' + (f.who === 'coach' ? ' selected' : '') + '>コーチ</option>' +
       '<option value="acoach"' + (f.who === 'acoach' ? ' selected' : '') + '>Aコーチ</option>';
     fields =
@@ -1219,10 +1229,7 @@ document.getElementById('editSave').addEventListener('click', function () {
     } else {
       /* 移動先の区分（前半／後半／延長）に空きがあるか確認する */
       var poolN = timeoutPool(nq);
-      var cntN = 0;
-      Object.keys(S.timeouts[t.team] || {}).forEach(function (qq) {
-        if (timeoutPool(qq) === poolN) cntN += (S.timeouts[t.team][qq] || []).length;
-      });
+      var cntN = timeoutPoolCount(t.team, nq);
       if (timeoutPool(t.q) !== poolN && cntN >= TIMEOUT_POOL_MAX[poolN]) {
         alert('その区分のタイムアウトは、すでに使い切っています。');
         return;
@@ -1985,15 +1992,22 @@ function sheetJpegBytes(canvas, cb) {
   }
 }
 
-function saveSheetPdf() {
+/* シート canvas から PDF の Blob を作って cb(blob, fileName) に渡す共通処理
+   （PDF保存とPDF共有で共用）。作れなければ cb(null, fileName)。 */
+function sheetPdfBlob(cb) {
   drawSheetCanvas();
   var canvas = document.getElementById('sheetCanvas');
   if (!canvas) return;
   var fileName = sheetPdfFileName();
   sheetJpegBytes(canvas, function (bytes) {
-    if (!bytes) { alert('PDFの作成に失敗しました。'); return; }
+    if (!bytes) { cb(null, fileName); return; }
     var pdf = buildSheetPdf(bytes, canvas.width, canvas.height);
-    var blob = new Blob([pdf], { type: 'application/pdf' });
+    cb(new Blob([pdf], { type: 'application/pdf' }), fileName);
+  });
+}
+function saveSheetPdf() {
+  sheetPdfBlob(function (blob, fileName) {
+    if (!blob) { alert('PDFの作成に失敗しました。'); return; }
     saveBlobAsFile(blob, fileName, 'application/pdf', function () {
       alert('PDFの保存に失敗しました。');
     });
@@ -2027,14 +2041,9 @@ function shareBlobAsFile(blob, fileName, mimeType) {
   alert('この環境では共有できません。保存してから送ってください。');
 }
 function shareSheetPdf() {
-  drawSheetCanvas();
-  var canvas = document.getElementById('sheetCanvas');
-  if (!canvas) return;
-  var fileName = sheetPdfFileName();
-  sheetJpegBytes(canvas, function (bytes) {
-    if (!bytes) { alert('PDFの作成に失敗しました。'); return; }
-    var pdf = buildSheetPdf(bytes, canvas.width, canvas.height);
-    shareBlobAsFile(new Blob([pdf], { type: 'application/pdf' }), fileName, 'application/pdf');
+  sheetPdfBlob(function (blob, fileName) {
+    if (!blob) { alert('PDFの作成に失敗しました。'); return; }
+    shareBlobAsFile(blob, fileName, 'application/pdf');
   });
 }
 function shareSheetImage() {
@@ -2108,7 +2117,7 @@ document.getElementById('btnUndo').addEventListener('click', undo);
    本番データ（STORE_KEY）とは別の保存先を使い、架空のサンプル試合で
    自由に練習できる。子どもや初めてのTOが本番前に触るためのモード。 */
 /* 練習モードの見本選手（架空）。各チーム15人分の名前を用意し、
-   実際に登録するのは14人か15人（ランダム）にする */
+   実際に登録するのは15〜17人（ランダム）にする */
 var PRACTICE_POOL = {
   A: [['4', '佐藤さくら', '101'], ['5', '鈴木あおい', '102'], ['6', '高橋ゆい', '103'],
       ['7', '田中りん', '104'], ['8', '伊藤めい', '105'], ['9', '渡辺ほのか', '106'],
@@ -2184,7 +2193,7 @@ function enterPractice() {
      「新しい試合」で空の状態が保存されてしまっても、入り直せば復活する */
   if (!st || (!stateHasPlayers(st) && !(st.events || []).length)) st = practiceSeed();
   /* 旧見本（各チーム10人）のまま一度も記録されていない練習データは、
-     新しい見本（14〜15人）に入れ替える。記録が入っているものは触らない */
+     新しい見本（15〜17人）に入れ替える。記録が入っているものは触らない */
   if (st && !(st.events || []).length && !(st.fouls || []).length && isOldPracticeSeed(st)) st = practiceSeed();
   S = st;
   save(); refreshAll();
@@ -2268,7 +2277,7 @@ document.getElementById('btnNewGame').addEventListener('click', function () {
   archiveCurrent();
   /* 練習モードの「新しい試合」は、空ではなく見本の試合（選手入り）から始める */
   S = isPractice() ? practiceSeed() : defaultState();
-  save(); bindInfo(); renderRoster(); renderRecord(); renderSheet(); renderFix(); renderArchive();
+  save(); refreshAll();
   alert('新しい試合の入力を始められます。');
 });
 
@@ -2802,7 +2811,7 @@ function startVoice() {
    ボタンをタップすると聞き取りを始め、もう一度タップすると終了する。
    聞き取り中は、ひと言認識するたびに自動で再開するので、続けて
    何件も入れられる（旧・長押し式は実機で「難しい操作」との声があり、
-   2026-12-06 にトグル式へ変更した）。 */
+   2026-12-05 にトグル式へ変更した）。 */
 var VOICE_RESTART_MS = 150;  // 結果・エラー処理の後に再開するまでの間隔
 var voiceBtnLabel = null;    // ボタンの通常時の表示（復元用）
 
@@ -4011,13 +4020,7 @@ window.onOcrError = function (code, detail) {
 
 /* ---------- 初期化 ---------- */
 ensureSeq();
-bindInfo();
-renderRoster();
-renderRecord();
-renderFix();
-renderSheet();
-renderArchive();
-updatePracticeUI();
+refreshAll();
 setVoiceTeam('A');
 
 /* ============================================================

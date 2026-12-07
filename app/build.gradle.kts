@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "jp.k3286.basketballscoresheet"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "jp.k3286.basketballscoresheet"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 36
+        versionCode = 57
+        versionName = "1.56"
     }
 
     buildTypes {

@@ -19,7 +19,7 @@ body {
 }
 #tabs {
   display: flex; background: #fff; border-bottom: 2px solid var(--accent);
-  position: sticky; top: 45px; z-index: 19;
+  position: sticky; top: var(--appbar-h, 45px); z-index: 19;
 }
 #tabs button {
   flex: 1; padding: 11px 2px; background: none; border: none;
@@ -119,8 +119,8 @@ table.record button {
   background: #e3f2fd; color: #1565c0; white-space: nowrap;
 }
 table.record td:nth-child(3) { white-space: nowrap; }
-table.record button.pts { background: var(--accent); color: #fff; min-width: 44px; padding: 12px 7px; font-size: 15px; }
-table.record button.foul { background: #fff; color: #c62828; border: 2px solid #c62828; min-width: 44px; padding: 12px 7px; font-size: 15px; }
+table.record button.pts { background: var(--accent); color: #fff; min-width: 44px; min-height: 44px; padding: 12px 7px; font-size: 15px; }
+table.record button.foul { background: #fff; color: #c62828; border: 2px solid #c62828; min-width: 44px; min-height: 44px; padding: 12px 7px; font-size: 15px; }
 table.record button.play { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; min-width: 56px; padding: 8px 6px; }
 table.record button.play.on { background: #33691e; color: #fff; }
 table.record .foulcount { color: #c62828; font-size: 12px; }
@@ -232,9 +232,9 @@ button.practice-open {
   #tab-record > *:not(#recordSheetSide) { grid-column: 1; }
   #recordSheetSide {
     display: block; grid-column: 2; grid-row: 6 / span 2;
-    /* アプリバー（45px）＋タブ（約48px）の下に張り付くようにする。
+    /* アプリバー（実測高）＋タブ（約48px）の下に張り付くようにする。
        top が小さいとシートの上端（ロゴ部分）がタブの裏に隠れてしまう */
-    position: sticky; top: 100px;
+    position: sticky; top: calc(var(--appbar-h, 45px) + 55px);
   }
   #recordSheetSide .side-title { margin: 2px 0 6px; font-size: 14px; }
   #sheetPreview {
@@ -434,8 +434,8 @@ button.practice-open {
 #ocrEdit.hidden, #ocrDone.hidden { display: none; }
 /* チームファウル表示バー（記録タブ） */
 .tf-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 2px; }
-.tf-chip { flex: 1 1 150px; display: flex; align-items: baseline; gap: 8px; background: var(--accent-tint); border: 2px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
-.tf-chip .tf-team { font-weight: bold; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-chip { flex: 1 1 150px; min-width: 0; display: flex; align-items: baseline; gap: 8px; background: var(--accent-tint); border: 2px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
+.tf-chip .tf-team { font-weight: bold; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tf-chip .tf-label { color: #6d4c41; font-size: 12px; white-space: nowrap; }
 .tf-chip .tf-num { margin-left: auto; font-size: 26px; font-weight: bold; color: var(--accent); line-height: 1; }
 /* 名簿の保存・呼び出しボタンと選択リスト */
@@ -457,10 +457,9 @@ button.practice-open {
 
 @media print {
   /* 印刷するのは #printRoot（canvas画像のみ、A4いっぱい）だけ */
-  #appbar, #tabs, main, .modal, .voice-status { display: none !important; }
+  #appbar, #tabs, main, .modal, .voice-status, .noprint { display: none !important; }
   body { background: #fff; }
-  #printRoot { display: block !important; }
-  #printRoot img { width: 100%; height: auto; display: block; }
+  /* #printRoot の表示は sheet.css 側で指定する（重複させない） */
 }
 
 /* 履歴ドロップダウン（試合情報タブ：大会名・会場） */
@@ -645,7 +644,7 @@ button.practice-open {
 .cover-rare .art-tiger, .cover-crane .art-crane {
   display: block; inset: 0; width: 100%; height: 100%;
 }
-.cover-rare .binder-main, .cover-crane .binder-main { justify-content: flex-start; padding-top: 10vh; }
+.cover-rare .binder-main, .cover-crane .binder-main { justify-content: flex-start; padding-top: 10vh; color: #43330a; }
 .cover-rare .binder-credit, .cover-crane .binder-credit {
   color: #f5e9c9; opacity: 1; text-shadow: none;
   left: 50%; right: auto; transform: translateX(-50%);
@@ -674,7 +673,6 @@ button.practice-open {
   pointer-events: none;
 }
 .cover-a .binder-main { justify-content: flex-end; padding-bottom: 17vh; }
-.cover-rare .binder-main, .cover-crane .binder-main { color: #43330a; }
 /* エンボス（型押し）タイトル */
 .binder-title {
   font-size: 34px; font-weight: bold; letter-spacing: 3px; line-height: 1.45;
