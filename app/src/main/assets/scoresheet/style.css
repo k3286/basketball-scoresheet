@@ -162,6 +162,26 @@ button.practice-open {
   padding: 7px 10px; font-size: 13px; margin-left: 4px;
 }
 
+/* 試合一覧（設定タブ）：細い行の一覧と検索・月絞り込み */
+.game-list-tools { display: flex; gap: 8px; margin: 8px 0; }
+.game-list-tools input[type="search"] { flex: 1; min-width: 0; padding: 10px; font-size: 15px; border: 1px solid #bbb; border-radius: 8px; }
+.game-list-tools select { padding: 10px 6px; font-size: 15px; border: 1px solid #bbb; border-radius: 8px; background: #fff; }
+.game-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  background: #fff; border-radius: 6px; padding: 6px 10px; margin-bottom: 4px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.10); font-size: 13px;
+}
+.game-row-main { min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.game-row-date { color: #666; white-space: nowrap; }
+.game-row-title { font-weight: bold; overflow-wrap: anywhere; }
+.game-row-vs { overflow-wrap: anywhere; }
+.game-row-venue { color: #666; overflow-wrap: anywhere; }
+.game-row .archive-btns { white-space: nowrap; }
+.game-row .archive-btns button {
+  border: 1px solid #888; background: #fff; border-radius: 6px;
+  padding: 6px 9px; font-size: 13px; margin-left: 4px;
+}
+
 /* モーダル */
 .modal { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .modal.hidden { display: none; }

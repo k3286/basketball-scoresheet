@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.56</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.58</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -270,7 +270,24 @@
 
   <!-- ===== 設定 ===== -->
   <section id="tab-settings" class="tabpage">
+    <div id="gameListPanel" style="display:none">
+      <button id="btnCloseGameList" type="button" class="btn-line">← 設定に戻る</button>
+      <h2>試合一覧</h2>
+      <p class="hint">保存された過去の試合の一覧です（最大200件）。大会名・チーム名・会場で検索したり、月で絞り込んだりできます。「開く」を押すと、その試合を開いて見直せます。今入力中の試合は自動で保存されます。</p>
+      <div class="game-list-tools">
+        <input type="search" id="gameListSearch" placeholder="大会名・チーム名・会場で検索" aria-label="試合を検索">
+        <select id="gameListMonth" aria-label="月で絞り込み"><option value="">すべての月</option></select>
+      </div>
+      <p class="hint" id="gameListCount"></p>
+      <div id="gameList"></div>
+    </div>
+    <div id="settingsMain">
     <h2>設定・その他</h2>
+    <h2>試合一覧</h2>
+    <p class="hint">過去の試合を細い行の一覧で見返せます（最大200件まで保存）。検索と月での絞り込みができます。</p>
+    <div>
+      <button id="btnOpenGameList" type="button" class="btn-line">📋 試合一覧を開く</button>
+    </div>
     <h2>バックアップ</h2>
     <p class="hint">試合データを1つのファイルに書き出しておくと、機種変更や故障のときに、そのファイルから元通りに戻せます。進行中の試合・過去の試合・練習モードのデータが全部入ります。書き出したファイルは、Googleドライブなどに置いておくと安心です。</p>
     <div>
@@ -333,6 +350,7 @@
       <button type="button" class="info-row info-link" id="linkFeedback">フィードバックを送る<span class="info-chev">›</span></button>
     </div>
     <p class="hint">リンクはブラウザで開きます。感想・不具合・ご要望は「フィードバックを送る」からどうぞ。</p>
+    </div>
   </section>
 </main>
 

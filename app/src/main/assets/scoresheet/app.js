@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.56';
-var APP_VERSION_CODE = 57;
+var APP_VERSION = '1.58';
+var APP_VERSION_CODE = 59;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -628,6 +628,23 @@ function playerHasPlayed(t, idx) {
   var m = S.participation[t][idx];
   return !!(m && Object.keys(m).length > 0);
 }
+/* 出場中（Player in の印、または先発指定）の人数 */
+function playerInCount(t) {
+  var part = S.participation[t] || {};
+  var seen = {};
+  Object.keys(part).forEach(function (idx) { if (part[idx] && part[idx]['in']) seen[idx] = true; });
+  S.teams[t].players.forEach(function (pl, idx) { if (pl && pl.starter) seen[idx] = true; });
+  return Object.keys(seen).length;
+}
+/* 得点・ファウル記録時の自動出場マークを付けてよいか。
+   出場中が5人未満のときだけ自動で入れ、5人以上いるときは勝手に増やさない
+   （交代で入る選手は「出場」ボタンで明示的に付ける） */
+function canAutoMarkPlayerIn(t, idx) {
+  var part = S.participation[t][idx];
+  if (part && part['in']) return true; /* 既に出場中ならそのまま */
+  if (S.teams[t].players[idx] && S.teams[t].players[idx].starter) return true;
+  return playerInCount(t) < 5;
+}
 /* 出場済み人数の表示（表示のみ。記録はブロックしない） */
 function participationStatusText(t) {
   var reg = registeredList(t);
@@ -777,8 +794,10 @@ function confirmOutPlayer(team, idx) {
     ' は5ファウルで退場しています。\nこのまま記録しますか？');
 }
 /* 得点・ファウルを記録した選手は出場扱いにする（Player in の印。
-   既に出場マークがある場合は、最初に入ったクォーターを保つ） */
+   既に出場マークがある場合は、最初に入ったクォーターを保つ）。
+   ただし出場中が既に5人以上いるときは自動では増やさない（記録自体は入る） */
 function markPlayerIn(team, idx) {
+  if (!canAutoMarkPlayerIn(team, idx)) return;
   var part = S.participation[team][idx] || (S.participation[team][idx] = {});
   if (!part['in']) part['in'] = S.quarter;
 }
@@ -2169,7 +2188,7 @@ function isOldPracticeSeed(st) {
   });
 }
 function refreshAll() {
-  bindInfo(); renderRoster(); renderRecord(); renderSheet(); renderFix(); renderArchive(); updatePracticeUI();
+  bindInfo(); renderRoster(); renderRecord(); renderSheet(); renderFix(); refreshArchiveViews(); updatePracticeUI();
 }
 function updatePracticeUI() {
   var p = isPractice();
@@ -2210,9 +2229,13 @@ function exitPractice() {
 document.getElementById('btnPractice').addEventListener('click', enterPractice);
 document.getElementById('btnExitPractice').addEventListener('click', exitPractice);
 
-/* ---------- 過去の試合（アーカイブ） ----------
+/* ---------- 過去の試合（アーカイブ）／試合一覧 ----------
    「新しい試合」を始めるとき、入力済みの試合を自動でここに残す。
-   PDF保存を忘れても記録が消えないようにするため。最大20試合。 */
+   PDF保存を忘れても記録が消えないようにするため。最大200試合。
+   試合情報タブの「過去の試合」と、設定タブから開く「試合一覧」
+   （検索・月絞り込み付きの細い行の一覧）は、同じ保存データを
+   共通の要約・開く・削除の処理で表示する。 */
+var ARCHIVE_MAX = 200;
 function gameHasContent(s) {
   return !!(s.events.length || s.fouls.length || s.teams.A.name || s.teams.B.name || s.game.tournament);
 }
@@ -2220,17 +2243,37 @@ function loadArchive() {
   var a = readJson(archiveKey(), []);
   return Array.isArray(a) ? a : [];
 }
-function saveArchive(a) { writeJson(archiveKey(), a); }
+function saveArchive(a) { writeJson(archiveKey(), a.slice(0, ARCHIVE_MAX)); }
 function archiveCurrent() {
   if (!gameHasContent(S)) return;
   var a = loadArchive();
   a.unshift({ savedAt: new Date().toISOString(), state: deepCopy(S) });
-  if (a.length > 20) a = a.slice(0, 20);
   saveArchive(a);
 }
 function scoreOfState(st, t) {
-  return st.events.filter(function (ev) { return ev.team === t; })
+  return (st.events || []).filter(function (ev) { return ev.team === t; })
     .reduce(function (sum, ev) { return sum + ev.pts; }, 0);
+}
+/* 保存済み試合1件の表示用要約。壊れた・古いデータでも落ちないよう
+   欠けた項目は空として扱う（既存データの保持のため）。 */
+function archiveSummary(item) {
+  var st = (item && item.state) || {};
+  var game = st.game || {};
+  var teams = st.teams || {};
+  var nameA = (teams.A && teams.A.name) || 'チームA';
+  var nameB = (teams.B && teams.B.name) || 'チームB';
+  var date = game.date || '';
+  var month = /^\d{4}-\d{2}/.test(date) ? date.slice(0, 7)
+    : String((item && item.savedAt) || '').slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(month)) month = '';
+  return {
+    date: date,
+    month: month,
+    tournament: game.tournament || '（大会名なし）',
+    venue: game.venue || '',
+    vs: nameA + ' ' + scoreOfState(st, 'A') + ' - ' + scoreOfState(st, 'B') + ' ' + nameB,
+    search: [date, game.tournament || '', game.venue || '', nameA, nameB].join(' ').toLowerCase()
+  };
 }
 function renderArchive() {
   var root = document.getElementById('archiveList');
@@ -2241,36 +2284,109 @@ function renderArchive() {
     return;
   }
   root.innerHTML = a.map(function (item, i) {
-    var st = item.state;
-    var title = (st.game.date || '') + ' ' + (st.game.tournament || '（大会名なし）');
-    var vs = (st.teams.A.name || 'チームA') + ' ' + scoreOfState(st, 'A') + ' - ' + scoreOfState(st, 'B') + ' ' + (st.teams.B.name || 'チームB');
-    return '<div class="archive-item"><div class="archive-main">' + esc(title) + '<br>' + esc(vs) + '</div>' +
+    var s = archiveSummary(item);
+    return '<div class="archive-item"><div class="archive-main">' + esc(s.date + ' ' + s.tournament) + '<br>' + esc(s.vs) + '</div>' +
       '<div class="archive-btns"><button type="button" data-arch-open="' + i + '">開く</button>' +
       '<button type="button" data-arch-del="' + i + '">削除</button></div></div>';
   }).join('');
 }
-document.getElementById('archiveList').addEventListener('click', function (e) {
-  var openBtn = e.target.closest('[data-arch-open]');
-  var delBtn = e.target.closest('[data-arch-del]');
+/* 設定タブの試合一覧：細い行で並べ、検索語と月で絞り込む。
+   行のボタンは絞り込み前の元の位置（index）を持つ。 */
+function renderGameList() {
+  var root = document.getElementById('gameList');
+  if (!root) return;
   var a = loadArchive();
-  if (delBtn) {
-    var di = Number(delBtn.dataset.archDel);
-    if (!confirm('この保存済みの試合を削除しますか？')) return;
-    a.splice(di, 1); saveArchive(a); renderArchive();
+  var monthSel = document.getElementById('gameListMonth');
+  var searchEl = document.getElementById('gameListSearch');
+  var months = [];
+  a.forEach(function (item) {
+    var m = archiveSummary(item).month;
+    if (m && months.indexOf(m) < 0) months.push(m);
+  });
+  months.sort().reverse();
+  var curMonth = monthSel ? monthSel.value : '';
+  if (monthSel) {
+    monthSel.innerHTML = '<option value="">すべての月</option>' + months.map(function (m) {
+      return '<option value="' + m + '">' + m.replace('-', '年') + '月</option>';
+    }).join('');
+    monthSel.value = months.indexOf(curMonth) >= 0 ? curMonth : '';
+  }
+  var q = searchEl ? searchEl.value.trim().toLowerCase() : '';
+  var rows = [];
+  a.forEach(function (item, i) {
+    var s = archiveSummary(item);
+    if (monthSel && monthSel.value && s.month !== monthSel.value) return;
+    if (q && s.search.indexOf(q) < 0) return;
+    rows.push({ i: i, s: s });
+  });
+  var countEl = document.getElementById('gameListCount');
+  if (countEl) {
+    countEl.textContent = a.length
+      ? '全' + a.length + '件中 ' + rows.length + '件を表示しています（最大' + ARCHIVE_MAX + '件まで保存）。'
+      : '保存された試合はまだありません。「新しい試合」を始めると、入力済みの試合は自動でここに保存されます。';
+  }
+  if (!rows.length) {
+    root.innerHTML = a.length ? '<p class="hint">条件に合う試合がありません。検索語や月を変えてみてください。</p>' : '';
     return;
   }
-  if (openBtn) {
-    var oi = Number(openBtn.dataset.archOpen);
-    if (!a[oi]) return;
-    if (!confirm('この試合を開きますか？\n今入力中の試合は「過去の試合」に自動で保存されます。')) return;
-    var target = a[oi].state;
-    a.splice(oi, 1); saveArchive(a);
-    archiveCurrent();
-    S = normalizeTimeouts(target);
-    save(); refreshAll();
-    alert('保存した試合を開きました。');
-  }
-});
+  root.innerHTML = rows.map(function (r) {
+    var s = r.s;
+    return '<div class="game-row">' +
+      '<div class="game-row-main"><span class="game-row-date">' + esc(s.date || '日付なし') + '</span>' +
+      '<span class="game-row-title">' + esc(s.tournament) + '</span>' +
+      '<span class="game-row-vs">' + esc(s.vs) + '</span>' +
+      (s.venue ? '<span class="game-row-venue">' + esc(s.venue) + '</span>' : '') + '</div>' +
+      '<div class="archive-btns"><button type="button" data-arch-open="' + r.i + '">開く</button>' +
+      '<button type="button" data-arch-del="' + r.i + '">削除</button></div></div>';
+  }).join('');
+}
+function refreshArchiveViews() { renderArchive(); renderGameList(); }
+function openArchivedGame(i, after) {
+  var a = loadArchive();
+  if (!a[i]) return;
+  if (!confirm('この試合を開きますか？\n今入力中の試合は「過去の試合」に自動で保存されます。')) return;
+  var target = a[i].state;
+  a.splice(i, 1); saveArchive(a);
+  archiveCurrent();
+  S = normalizeTimeouts(target);
+  save(); refreshAll();
+  if (after) after();
+  alert('保存した試合を開きました。');
+}
+function deleteArchivedGame(i, after) {
+  var a = loadArchive();
+  if (!a[i]) return;
+  if (!confirm('この保存済みの試合を削除しますか？')) return;
+  a.splice(i, 1); saveArchive(a);
+  refreshArchiveViews();
+  if (after) after();
+}
+function archiveListClick(after) {
+  return function (e) {
+    var openBtn = e.target.closest('[data-arch-open]');
+    var delBtn = e.target.closest('[data-arch-del]');
+    if (delBtn) deleteArchivedGame(Number(delBtn.dataset.archDel));
+    else if (openBtn) openArchivedGame(Number(openBtn.dataset.archOpen), after);
+  };
+}
+document.getElementById('archiveList').addEventListener('click', archiveListClick(null));
+/* 試合一覧の開閉。開くと設定のほかの項目を隠し、「設定に戻る」で戻る。
+   一覧から試合を開いたときも設定の表示に戻す。 */
+function setGameListOpen(open) {
+  var panel = document.getElementById('gameListPanel');
+  var main = document.getElementById('settingsMain');
+  if (!panel || !main) return;
+  panel.style.display = open ? '' : 'none';
+  main.style.display = open ? 'none' : '';
+  if (open) renderGameList();
+  window.scrollTo(0, 0);
+}
+document.getElementById('btnOpenGameList').addEventListener('click', function () { setGameListOpen(true); });
+document.getElementById('btnCloseGameList').addEventListener('click', function () { setGameListOpen(false); });
+document.getElementById('gameList').addEventListener('click',
+  archiveListClick(function () { setGameListOpen(false); }));
+document.getElementById('gameListSearch').addEventListener('input', renderGameList);
+document.getElementById('gameListMonth').addEventListener('change', renderGameList);
 
 document.getElementById('btnNewGame').addEventListener('click', function () {
   if (!confirm('新しい試合を始めますか？\n入力済みの試合は「過去の試合」に自動で保存されます。')) return;
