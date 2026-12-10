@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.60</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.61</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -210,7 +210,8 @@
     <div id="recordHelp" style="display:none">
       <p class="hint">「🎤 音声入力」ボタンはトグル式です。タップすると聞き取りを始め、もう一度タップすると止まります。聞き取り中は「4番 2点」「7番 ファウル」のように区切って話すと、続けて記録できます。記録が入ると小さく振動します。</p>
       <p class="hint">音声コマンド例：「4番 2点」「白の4番 2点」「7番 フリースロー」「5番 ファウル 2本」「5番 アンスポ 2本」「5番 テクニカル」「Bチーム」「タイムアウト 6分」。チームは色（白＝Aチーム、青＝Bチーム）でも指定できます。間違えたら、聞き取り中に「取り消し」または「キャンセル」と言うと直前の記録を取り消せます（「元に戻す」ボタンでも取り消せます）。</p>
-      <p class="hint">「出場」ボタンはタップで付け外しできます（スコアシートの Player in の印）。得点・ファウルを記録した選手は自動で出場扱いになります。</p>
+      <p class="hint">両チームの選手が左右に並んでいます。選手をタップすると、得点（1点・2点・3点）・ファウル・出場のボタンが出ます（出場はタップで付け外し。スコアシートの Player in の印です）。得点・ファウルを記録した選手は自動で出場扱いになります。</p>
+      <p class="hint">直前の記録は、選手一覧の上のバーに出ます。「直す」で点数や選手を変えたり削除したりでき、「キャンセル」で直前の記録を取り消せます。古い記録は「修正」タブで直せます。</p>
     </div>
     <div class="quarter-bar">
       <span>記録するクォーター：</span>
@@ -223,9 +224,10 @@
       </div>
     </div>
     <div class="tf-bar" id="tfBar"></div>
-    <div class="rec-switch" id="recSwitch">
-      <button type="button" id="recTeamA" class="rec-team active"></button>
-      <button type="button" id="recTeamB" class="rec-team"></button>
+    <div class="last-record" id="lastRecordBar">
+      <span class="last-record-text" id="lastRecordText">直前の記録：なし</span>
+      <button type="button" id="btnFixLast" disabled>直す</button>
+      <button type="button" id="btnCancelLast" disabled>キャンセル</button>
     </div>
     <div id="recordPanels"></div>
     <div id="recordSheetSide">
@@ -377,6 +379,24 @@
     <div class="modal-row">
       <button type="button" class="cancel" id="abModalCancel">閉じる</button>
     </div>
+  </div>
+</div>
+
+<!-- 選手タップ時の記録ボタン -->
+<div id="playerModal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="playerModalTitle">選手</h3>
+    <p id="playerModalSub" class="foul-desc"></p>
+    <div class="player-pts">
+      <button type="button" data-pact="score" data-pts="1">+1点</button>
+      <button type="button" data-pact="score" data-pts="2">+2点</button>
+      <button type="button" data-pact="score" data-pts="3">+3点</button>
+    </div>
+    <div class="player-sub-btns">
+      <button type="button" data-pact="foul" class="player-foul-btn">ファウル</button>
+      <button type="button" data-pact="play" id="playerPlayBtn">出場</button>
+    </div>
+    <button id="playerCancel" type="button" class="cancel">閉じる</button>
   </div>
 </div>
 

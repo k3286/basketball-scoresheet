@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.60';
-var APP_VERSION_CODE = 61;
+var APP_VERSION = '1.61';
+var APP_VERSION_CODE = 62;
 /* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
 var TEAMS = ['A', 'B'];
 
@@ -198,7 +198,8 @@ function playerFouls(team, idx) {
 /* 記録タブの選手行バッジ（未出場・あと1回）。名前の真下の行にまとめて出し、
    名前の長さで位置がバラつかないようにする */
 function recordBadgesHtml(t, i, fc) {
-  var badges = (playerHasPlayed(t, i) ? '' : '<span class="notyet">未出場</span>') +
+  var starter = !!(S.teams[t].players[i] && S.teams[t].players[i].starter);
+  var badges = ((playerHasPlayed(t, i) || starter) ? '' : '<span class="notyet">未出場</span>') +
     (fc === 4 ? ' <span class="foulwarn">あと1回</span>' : '');
   return badges ? '<div class="pbadges">' + badges + '</div>' : '';
 }
@@ -677,32 +678,92 @@ if (btnRecordHelp) {
   });
 }
 
-var recordTeam = 'A';
-function recSwitchLabel(t) {
-  var team = S.teams[t];
-  /* 1行目にチーム記号と色、2行目にチーム名とスコアを置き、
-     チーム名の途中では改行しない（長い名前は…で省略） */
-  return '<span class="rt-head">チーム' + t + (team.color ? '（' + esc(team.color) + '）' : '') + '</span>' +
-    '<span class="rt-main"><span class="rt-name">' + esc(team.name || '（未入力）') + '</span>' +
-    '<span class="rec-switch-score">' + totalScore(t) + '</span></span>';
-}
-function applyRecordTeam() {
-  var a = document.getElementById('recTeamA');
-  var b = document.getElementById('recTeamB');
-  if (a) { a.innerHTML = recSwitchLabel('A'); a.classList.toggle('active', recordTeam === 'A'); }
-  if (b) { b.innerHTML = recSwitchLabel('B'); b.classList.toggle('active', recordTeam === 'B'); }
+/* 記録タブは両チームを左右に並べて表示する（チーム切替なし）。
+   音声入力の対象チーム（voiceTeam）は、対象パネルの枠で示す */
+function applyVoiceTarget() {
+  var t = (typeof voiceTeam !== 'undefined' && voiceTeam === 'B') ? 'B' : 'A';
   var pa = document.querySelector('#recordPanels .panel-a');
   var pb = document.querySelector('#recordPanels .panel-b');
-  if (pa) pa.classList.toggle('panel-hidden', recordTeam !== 'A');
-  if (pb) pb.classList.toggle('panel-hidden', recordTeam !== 'B');
+  if (pa) pa.classList.toggle('voice-target', t === 'A');
+  if (pb) pb.classList.toggle('voice-target', t === 'B');
 }
-function setRecordTeam(t) {
-  recordTeam = t;
-  setVoiceTeam(t);
-  applyRecordTeam();
+
+/* ---------- 直前の記録（記録画面でその場で直す／取り消す） ---------- */
+function lastFixItem() {
+  var items = fixItems();
+  return items.length ? items[items.length - 1] : null;
 }
-document.getElementById('recTeamA').addEventListener('click', function () { setRecordTeam('A'); });
-document.getElementById('recTeamB').addEventListener('click', function () { setRecordTeam('B'); });
+function updateLastRecordBar() {
+  var txt = document.getElementById('lastRecordText');
+  var fixBtn = document.getElementById('btnFixLast');
+  var cancelBtn = document.getElementById('btnCancelLast');
+  if (!txt || !fixBtn || !cancelBtn) return;
+  var it = lastFixItem();
+  txt.textContent = it ? ('直前の記録：' + qLabel(it.q) + ' ' + fixItemText(it)) : '直前の記録：なし';
+  fixBtn.disabled = !it;
+  cancelBtn.disabled = !it;
+}
+document.getElementById('btnFixLast').addEventListener('click', function () {
+  var it = lastFixItem();
+  if (it) openEdit(it);
+});
+document.getElementById('btnCancelLast').addEventListener('click', function () {
+  var it = lastFixItem();
+  if (!it) return;
+  snapshot();
+  deleteFixItem(it);
+  save(); renderFix(); renderRecord(); renderSheet();
+});
+
+/* ---------- 選手タップ時の記録ボタン ---------- */
+var playerTarget = null;
+function openPlayerModal(team, idx) {
+  var pl = S.teams[team].players[idx];
+  if (!pl) return;
+  playerTarget = { team: team, idx: idx };
+  setVoiceTeam(team);
+  var fc = playerFouls(team, idx).length;
+  var part = (S.participation[team][idx] || {})['in'] || pl.starter;
+  document.getElementById('playerModalTitle').textContent =
+    'チーム' + team + ' #' + (pl.no || '―') + (pl.name ? ' ' + pl.name : '');
+  document.getElementById('playerModalSub').textContent =
+    qLabel(S.quarter) + 'に記録します' + (fc ? '／ファウル ' + fc + '回' + (fc >= 5 ? '（退場）' : '') : '') +
+    (part ? '／出場中' : (playerHasPlayed(team, idx) ? '／出場済み' : '／未出場'));
+  document.getElementById('playerPlayBtn').textContent = part ? '出場中（外す）' : '出場';
+  document.getElementById('playerPlayBtn').classList.toggle('on', !!part);
+  setModalTeam('playerModal', team);
+  document.getElementById('playerModal').classList.remove('hidden');
+}
+function closePlayerModal() {
+  playerTarget = null;
+  document.getElementById('playerModal').classList.add('hidden');
+}
+document.getElementById('playerCancel').addEventListener('click', closePlayerModal);
+document.querySelector('#playerModal .modal-box').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-pact]');
+  if (!b || !playerTarget) return;
+  var team = playerTarget.team, idx = playerTarget.idx;
+  if (b.dataset.pact === 'score') {
+    closePlayerModal();
+    addScore(team, idx, Number(b.dataset.pts));
+  } else if (b.dataset.pact === 'foul') {
+    closePlayerModal();
+    foulTarget = { team: team, who: idx };
+    openFoulModal();
+  } else if (b.dataset.pact === 'play') {
+    closePlayerModal();
+    togglePlayerIn(team, idx);
+  }
+});
+/* 出場（Player in）の付け外し。退場選手を出場に戻すときは確認する */
+function togglePlayerIn(team, idx) {
+  var curMark = (S.participation[team][idx] || {})['in'];
+  if (!curMark && !confirmOutPlayer(team, idx)) return;
+  snapshot();
+  var pr = S.participation[team][idx] || (S.participation[team][idx] = {});
+  if (pr['in']) delete pr['in']; else pr['in'] = S.quarter;
+  saveAndRenderRecordSheet();
+}
 
 /* そのクォーターのチームファウル数（選手のファウルだけを数える。
    コーチ・ベンチのテクニカルとマンツーマンペナルティは数えない＝TOの決まり） */
@@ -732,6 +793,7 @@ function renderRecord() {
     x.classList.toggle('active', x.dataset.q === S.quarter);
   });
   updateTfBar();
+  updateLastRecordBar();
   var root = document.getElementById('recordPanels');
   root.innerHTML = TEAMS.map(function (t) {
     var team = S.teams[t];
@@ -748,43 +810,40 @@ function renderRecord() {
     var toFull = timeoutPoolCount(t, q) >= TIMEOUT_POOL_MAX[pool];
     var registered = registeredList(t);
     var partStatus = participationStatusText(t);
-    var rows;
+    var cards;
     if (registered.length === 0) {
-      rows = '<p class="hint">「選手登録」タブで選手を登録してください。</p>';
+      cards = '<p class="hint">「選手登録」タブで選手を登録してください。</p>';
     } else {
-      rows = '<table class="record"><thead><tr><th>出場</th><th>選手</th><th>得点</th><th>ファウル</th></tr></thead><tbody>' +
-        registered.map(function (x) {
-          var p = x.p, i = x.i;
-          var part = (S.participation[t][i] || {})['in'];
-          var fc = playerFouls(t, i).length;
-          var playLabel = part ? '出場中' : '出場';
-          var ptsBtns = '<button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="1">+1</button> ' +
-            '<button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="2">+2</button>' +
-            ' <button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="3">+3</button>';
-          return '<tr' + (fc >= 5 ? ' class="out"' : (fc === 4 ? ' class="warn4"' : '')) + '>' +
-            '<td><button type="button" class="play' + (part ? ' on' : '') + '" data-act="play" data-team="' + t + '" data-idx="' + i + '">' + playLabel + '</button></td>' +
-            '<td class="pname"><span class="pno">' + esc(p.no || '―') + '</span> ' + esc(p.name) +
-            (fc ? ' <span class="foulcount">F' + fc + (fc >= 5 ? '（退場）' : '') + '</span>' : '') +
-            recordBadgesHtml(t, i, fc) + '</td>' +
-            '<td>' + ptsBtns + '</td>' +
-            '<td><button type="button" class="foul" data-act="foul" data-team="' + t + '" data-idx="' + i + '">F</button></td></tr>';
-        }).join('') + '</tbody></table>';
+      cards = '<div class="player-cards">' + registered.map(function (x) {
+        var pl = x.p, i = x.i;
+        var part = (S.participation[t][i] || {})['in'] || pl.starter;
+        var fc = playerFouls(t, i).length;
+        var status = part ? '<span class="pstatus in">出場中</span>'
+          : (playerHasPlayed(t, i) ? '<span class="pstatus played">出場済み</span>' : '');
+        return '<button type="button" class="player-card' + (fc >= 5 ? ' out' : (fc === 4 ? ' warn4' : '')) +
+          (part ? ' in' : '') + '" data-act="player" data-team="' + t + '" data-idx="' + i + '">' +
+          '<span class="pcard-main"><span class="pno">' + esc(pl.no || '―') + '</span>' +
+          '<span class="pname-text">' + esc(pl.name) + '</span>' +
+          (fc ? '<span class="foulcount">F' + fc + (fc >= 5 ? '（退場）' : '') + '</span>' : '') + '</span>' +
+          '<span class="pcard-badges">' + status + recordBadgesHtml(t, i, fc) + '</span></button>';
+      }).join('') + '</div>';
     }
     return '<div class="team-panel panel-' + (t === 'A' ? 'a' : 'b') + '">' +
-      '<header><h3>チーム' + t + '：' + esc(team.name || '（未入力）') + (team.color ? '（' + esc(team.color) + '）' : '') + '</h3>' +
+      '<header><h3><span class="panel-team">チーム' + t + (team.color ? '（' + esc(team.color) + '）' : '') + '</span>' +
+      '<span class="panel-name">' + esc(team.name || '（未入力）') + '</span></h3>' +
       '<span class="score-now">' + totalScore(t) + '</span>' +
       '<span class="panel-btns">' +
       (toFull
-        ? '<button type="button" disabled title="' + poolLabel + 'のタイムアウトは使い切りました">タイムアウト済み</button>'
-        : '<button type="button" data-act="to" data-team="' + t + '">タイムアウト（' + poolLabel + ' あと' + (TIMEOUT_POOL_MAX[pool] - timeoutPoolCount(t, q)) + '）</button>') +
+        ? '<button type="button" class="to-btn" disabled title="' + poolLabel + 'のタイムアウトは使い切りました">タイムアウト済み</button>'
+        : '<button type="button" class="to-btn" data-act="to" data-team="' + t + '">タイムアウト（' + poolLabel + ' あと' + (TIMEOUT_POOL_MAX[pool] - timeoutPoolCount(t, q)) + '）</button>') +
       '<button type="button" data-act="foul" data-team="' + t + '" data-who="coach">コーチF</button>' +
       '<button type="button" data-act="foul" data-team="' + t + '" data-who="acoach">AコーチF</button>' +
       '</span></header>' +
       '<div class="to-chips">' + (chips ? 'TO（' + poolLabel + '）: ' + chips : '') + '</div>' +
       (partStatus ? '<div class="part-status">' + esc(partStatus) + '</div>' : '') +
-      rows + '</div>';
+      cards + '</div>';
   }).join('');
-  applyRecordTeam();
+  applyVoiceTarget();
 }
 
 /* ---------- 得点・ファウルの追加（ボタン操作と音声入力で共用） ---------- */
@@ -830,20 +889,14 @@ document.getElementById('recordPanels').addEventListener('click', function (e) {
   var b = e.target.closest('[data-act]');
   if (!b) return;
   var act = b.dataset.act, t = b.dataset.team, q = S.quarter;
-  if (act === 'score') {
-    addScore(t, Number(b.dataset.idx), Number(b.dataset.pts));
-  } else if (act === 'play') {
-    var i2 = Number(b.dataset.idx);
-    var curMark = (S.participation[t][i2] || {})['in'];
-    if (!curMark && !confirmOutPlayer(t, i2)) return;
-    snapshot();
-    var pr = S.participation[t][i2] || (S.participation[t][i2] = {});
-    if (pr['in']) delete pr['in']; else pr['in'] = S.quarter;
-    saveAndRenderRecordSheet();
+  if (act === 'player') {
+    openPlayerModal(t, Number(b.dataset.idx));
   } else if (act === 'foul') {
+    setVoiceTeam(t);
     foulTarget = { team: t, who: b.dataset.who !== undefined ? b.dataset.who : Number(b.dataset.idx) };
     openFoulModal();
   } else if (act === 'to') {
+    setVoiceTeam(t);
     openToModal(t);
   } else if (act === 'delto') {
     var dq = b.dataset.q || q;
@@ -1273,12 +1326,8 @@ document.getElementById('editSave').addEventListener('click', function () {
   }
   afterEdit();
 });
-document.getElementById('editDelete').addEventListener('click', function () {
-  if (!editTarget) return;
-  var t = editTarget;
-  var text = qLabel(t.q) + ' ' + fixItemText(t);
-  if (!confirm(text + ' を削除しますか？')) return;
-  snapshot();
+/* 記録1件の削除（修正モーダルと記録画面「キャンセル」で共用。snapshot は呼び出し側） */
+function deleteFixItem(t) {
   if (t.kind === 'score') {
     S.events.splice(t.i, 1);
   } else if (t.kind === 'foul') {
@@ -1287,6 +1336,14 @@ document.getElementById('editDelete').addEventListener('click', function () {
     S.timeouts[t.team][t.q].splice(t.ai, 1);
     if (S.toSeq[t.team] && S.toSeq[t.team][t.q]) S.toSeq[t.team][t.q].splice(t.ai, 1);
   }
+}
+document.getElementById('editDelete').addEventListener('click', function () {
+  if (!editTarget) return;
+  var t = editTarget;
+  var text = qLabel(t.q) + ' ' + fixItemText(t);
+  if (!confirm(text + ' を削除しますか？')) return;
+  snapshot();
+  deleteFixItem(t);
   afterEdit();
 });
 document.getElementById('editCancel').addEventListener('click', closeEdit);
@@ -2867,8 +2924,8 @@ function teamLabel(t) {
 }
 function setVoiceTeam(t) {
   voiceTeam = t;
-  /* 音声の対象チームと記録タブの表示チームは揃える（今どちらのチームを扱っているか迷わないように） */
-  if (recordTeam !== t) { recordTeam = t; applyRecordTeam(); }
+  /* 両チーム常時表示のため、音声の対象チームはパネルの枠で示す */
+  applyVoiceTarget();
   var a = document.getElementById('voiceTeamA');
   var b = document.getElementById('voiceTeamB');
   if (a) a.classList.toggle('active', t === 'A');

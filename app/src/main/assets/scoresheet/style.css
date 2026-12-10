@@ -95,38 +95,75 @@ table.roster input.lic { text-align: center; }
   border-radius: 20px; font-size: 14px; margin-right: 4px;
 }
 .qbtns button.active { background: var(--accent); color: #fff; font-weight: bold; }
-.team-panel { background: #fff; border-radius: 8px; padding: 10px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+/* 両チームを左右に並べる（チーム切替なし）。選手が多いときはページ全体をスクロール */
+#recordPanels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; }
+.team-panel { background: #fff; border-radius: 8px; padding: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.12); min-width: 0; }
 .team-panel.panel-a { background: #ffffff; border-top: 6px solid #9e9e9e; }
 .team-panel.panel-b { background: #e9f2fd; border-top: 6px solid #1565c0; }
-.team-panel header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
-.team-panel h3 { margin: 0; font-size: 16px; }
-.team-panel .score-now { font-size: 30px; font-weight: bold; color: var(--accent); }
+/* 音声入力の対象チームの枠 */
+.team-panel.voice-target { box-shadow: 0 0 0 3px var(--accent), 0 1px 3px rgba(0,0,0,.12); }
+.team-panel header { display: flex; flex-direction: column; gap: 4px; }
+.team-panel h3 { margin: 0; font-size: 14px; display: flex; flex-direction: column; gap: 1px; min-height: 38px; }
+.team-panel .panel-team { font-size: 12px; color: #555; }
+.team-panel .panel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-panel .score-now { font-size: 30px; font-weight: bold; color: var(--accent); line-height: 1.1; }
 .team-panel.panel-b .score-now { color: #1565c0; }
+.team-panel .panel-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .team-panel .panel-btns button {
-  border: 1px solid #888; background: #fff; border-radius: 6px; padding: 7px 9px; font-size: 12px; margin-left: 4px;
+  border: 1px solid #888; background: #fff; border-radius: 6px; padding: 7px 4px; font-size: 12px;
+  min-height: 44px; white-space: normal; word-break: keep-all;
 }
-.to-chips { font-size: 12px; color: #555; margin: 6px 0; }
+.team-panel .panel-btns button.to-btn { grid-column: 1 / -1; }
+.to-chips { font-size: 12px; color: #555; margin: 6px 0; min-height: 0; }
 .to-chips .chip { background: #eef; border-radius: 10px; padding: 2px 8px; margin-right: 4px; display: inline-block; }
-.to-chips .chip b { color: #c62828; margin-left: 3px; }
-table.record { width: 100%; border-collapse: collapse; margin-top: 6px; }
-table.record th { white-space: nowrap; font-size: 12px; }
-table.record .pbadges { margin-top: 3px; }
-table.record th, table.record td { border-bottom: 1px solid #eee; padding: 5px 3px; font-size: 13px; text-align: center; }
-table.record td.pname { text-align: left; }
-table.record .pno { font-weight: bold; }
-table.record button {
-  border: none; border-radius: 6px; padding: 8px 9px; font-size: 13px; font-weight: bold;
-  background: #e3f2fd; color: #1565c0; white-space: nowrap;
+.to-chips .chip b { color: #c62828; margin-left: 3px; padding: 4px; }
+.player-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.player-card {
+  display: flex; flex-direction: column; justify-content: center; gap: 3px;
+  width: 100%; min-height: 56px; padding: 7px 8px; text-align: left;
+  background: #fff; border: 1px solid #cfd8dc; border-radius: 8px; font-size: 13px; color: #222;
 }
-table.record td:nth-child(3) { white-space: nowrap; }
-table.record button.pts { background: var(--accent); color: #fff; min-width: 44px; min-height: 44px; padding: 12px 7px; font-size: 15px; }
-table.record button.foul { background: #fff; color: #c62828; border: 2px solid #c62828; min-width: 44px; min-height: 44px; padding: 12px 7px; font-size: 15px; }
-table.record button.play { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; min-width: 56px; padding: 8px 6px; }
-table.record button.play.on { background: #33691e; color: #fff; }
-table.record .foulcount { color: #c62828; font-size: 12px; }
-table.record tr.out { opacity: .45; }
-table.record tr.warn4 { background: #fff3e0; }
+.panel-b .player-card { background: #f7fbff; }
+.player-card.in { border-color: #33691e; box-shadow: inset 0 0 0 1px #33691e; }
+.player-card.warn4 { background: #fff3e0; }
+.player-card.out { opacity: .45; }
+.pcard-main { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pcard-main .pno { font-weight: bold; font-size: 16px; white-space: nowrap; }
+.pcard-main .pname-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pcard-main .foulcount { color: #c62828; font-size: 12px; white-space: nowrap; margin-left: auto; }
+.pcard-badges { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.pcard-badges .pbadges { display: inline-flex; gap: 6px; }
+.pstatus { border-radius: 8px; padding: 1px 7px; font-size: 12px; font-weight: bold; white-space: nowrap; }
+.pstatus.in { background: #33691e; color: #fff; }
+.pstatus.played { background: #e8f5e9; color: #33691e; border: 1px solid #aed581; }
 .foulwarn { background: var(--accent2); color: #fff; border-radius: 8px; padding: 1px 7px; font-size: 12px; font-weight: bold; white-space: nowrap; }
+
+/* 直前の記録バー：選手一覧をスクロールしても見えるようタブ帯の下に張り付く */
+.last-record {
+  display: flex; align-items: center; gap: 8px;
+  position: sticky; top: calc(var(--appbar-h, 45px) + 46px); z-index: 10;
+  background: #fff8e1; border: 2px solid var(--accent); border-radius: 8px;
+  padding: 6px 8px; margin-bottom: 10px; box-shadow: 0 2px 6px rgba(0,0,0,.15);
+}
+.last-record-text { flex: 1; min-width: 0; font-size: 12.5px; font-weight: bold; line-height: 1.35; overflow-wrap: anywhere; }
+.last-record button {
+  min-height: 44px; min-width: 56px; padding: 8px 10px; border-radius: 8px;
+  font-size: 14px; font-weight: bold; border: 1px solid var(--accent);
+  background: #fff; color: var(--accent); white-space: nowrap;
+}
+.last-record button:disabled { opacity: .4; }
+
+/* 選手タップ時の記録ボタン */
+.player-pts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+.player-pts button {
+  min-height: 56px; border: none; border-radius: 8px; background: var(--accent);
+  color: #fff; font-size: 18px; font-weight: bold;
+}
+.player-sub-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.player-sub-btns button { min-height: 52px; border-radius: 8px; font-size: 16px; font-weight: bold; }
+.player-sub-btns .player-foul-btn { background: #fff; color: #c62828; border: 2px solid #c62828; }
+#playerPlayBtn { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; }
+#playerPlayBtn.on { background: #33691e; color: #fff; }
 
 /* れんしゅうモード */
 .practice-banner {
@@ -212,6 +249,7 @@ button.practice-open {
 .sheet-actions-bottom { margin-top: 10px; margin-bottom: 2px; }
 .sheet-actions button { background: var(--accent); color: #fff; border: none; padding: 11px 16px; border-radius: 8px; font-size: 15px; font-weight: bold; }
 .help-toggle {
+  justify-self: start;
   background: #fff; color: #1565c0; border: 1px solid #1565c0; border-radius: 8px;
   padding: 7px 12px; font-size: 13px; margin-bottom: 8px;
 }
@@ -224,21 +262,6 @@ button.practice-open {
 }
 .sheet-zoom #zoomLabel { font-weight: bold; min-width: 48px; text-align: center; }
 
-/* 記録タブのチーム切替（選択中のチームだけ表示し、ページの縦の長さを抑える） */
-.rec-switch { display: flex; gap: 8px; margin-bottom: 10px; }
-.rec-switch .rec-team {
-  flex: 1; min-width: 0; padding: 8px 10px; font-size: 14px; font-weight: bold; color: #555;
-  background: #fff; border: 2px solid #bdbdbd; border-radius: 8px;
-  display: flex; flex-direction: column; gap: 2px; text-align: left;
-}
-.rec-switch .rt-head { font-size: 12px; font-weight: normal; opacity: .7; }
-.rec-switch .rt-main { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.rec-switch .rt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rec-switch .rec-team .rec-switch-score { font-size: 20px; margin-left: auto; }
-.rec-switch #recTeamA.active { border-color: #616161; background: #f5f5f5; color: #212121; box-shadow: inset 0 0 0 1px #616161; }
-.rec-switch #recTeamB.active { border-color: #1565c0; background: #e9f2fd; color: #0d47a1; box-shadow: inset 0 0 0 1px #1565c0; }
-.team-panel.panel-hidden { display: none; }
-
 /* タブレット幅：記録タブの横に公式シートを同時表示（スマホ幅では出さない） */
 #recordSheetSide { display: none; }
 @media (min-width: 820px) {
@@ -246,12 +269,9 @@ button.practice-open {
     display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     column-gap: 14px; align-items: start;
   }
-  /* タブレットでは両チームをそのまま並べるので、チーム切替ボタンは不要 */
-  #recSwitch { display: none; }
-  #recordPanels .team-panel.panel-hidden { display: block; }
   #tab-record > *:not(#recordSheetSide) { grid-column: 1; }
   #recordSheetSide {
-    display: block; grid-column: 2; grid-row: 1 / span 6;
+    display: block; grid-column: 2; grid-row: 1 / span 8;
     /* アプリバー（実測高）＋タブ（約48px）の下に張り付くようにする。
        top が小さいとシートの上端（ロゴ部分）がタブの裏に隠れてしまう */
     position: sticky; top: calc(var(--appbar-h, 45px) + 55px);
@@ -265,16 +285,6 @@ button.practice-open {
        140px は張り付き位置（100px）＋見出し＋下の余白の分 */
     max-height: calc(100vh - 140px); object-fit: contain;
   }
-  /* 左列の記録テーブル：ボタンを単語の途中で折り返さない（見出しの折り返し禁止は本体の table.record th で指定）。
-     スマホ幅のレイアウトには影響しないよう、このメディアクエリ内だけに絞る */
-  #recordPanels table.record th { padding: 5px 2px; }
-  #recordPanels table.record td { padding: 5px 2px; }
-  #recordPanels table.record button { white-space: nowrap; }
-  #recordPanels table.record button.play { min-width: 38px; padding: 8px 4px; font-size: 12px; }
-  #recordPanels table.record button.pts { min-width: 40px; padding: 12px 5px; font-size: 14px; }
-  #recordPanels table.record button.foul { min-width: 40px; padding: 12px 5px; font-size: 14px; }
-  /* 得点ボタン（+1/+2/+3）は2段に落とさず1行に並べる */
-  #recordPanels table.record td:nth-child(3) { white-space: nowrap; }
 }
 
 /* 音声入力 */
@@ -454,10 +464,10 @@ button.practice-open {
 #ocrEdit.hidden, #ocrDone.hidden { display: none; }
 /* チームファウル表示バー（記録タブ） */
 .tf-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 2px; }
-.tf-chip { flex: 1 1 150px; min-width: 0; display: flex; align-items: baseline; gap: 8px; background: var(--accent-tint); border: 2px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
-.tf-chip .tf-team { font-weight: bold; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-chip { flex: 1 1 140px; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; column-gap: 8px; background: var(--accent-tint); border: 2px solid var(--accent); border-radius: 8px; padding: 6px 10px; }
+.tf-chip .tf-team { grid-column: 1 / -1; font-weight: bold; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tf-chip .tf-label { color: #6d4c41; font-size: 12px; white-space: nowrap; }
-.tf-chip .tf-num { margin-left: auto; font-size: 26px; font-weight: bold; color: var(--accent); line-height: 1; }
+.tf-chip .tf-num { font-size: 26px; font-weight: bold; color: var(--accent); line-height: 1; }
 /* 名簿の保存・呼び出しボタンと選択リスト */
 .team-editor .roster-save, .team-editor .roster-load { padding: 9px 12px; border: 1px solid #37474f; color: #37474f; background: #fff; border-radius: 8px; font-size: 14px; margin-right: 8px; }
 /* 白枠ボタンの共通スタイル（バックアップ系も同じ見た目に揃える） */
