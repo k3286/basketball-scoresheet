@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.58</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.59</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -185,6 +185,7 @@
       <button id="btnPractice" type="button" class="practice-open">🎓 練習モードで開く</button>
     </div>
     <h2>過去の試合</h2>
+    <p class="hint">最新10件まで表示します（保存は最大200件）。古い試合は設定タブの「試合一覧」で検索できます。</p>
     <div id="archiveList"></div>
   </section>
 
@@ -273,7 +274,7 @@
     <div id="gameListPanel" style="display:none">
       <button id="btnCloseGameList" type="button" class="btn-line">← 設定に戻る</button>
       <h2>試合一覧</h2>
-      <p class="hint">保存された過去の試合の一覧です（最大200件）。大会名・チーム名・会場で検索したり、月で絞り込んだりできます。「開く」を押すと、その試合を開いて見直せます。今入力中の試合は自動で保存されます。</p>
+      <p class="hint">保存された過去の試合の一覧です（最大200件まで保存、表示は最新20件まで）。大会名・チーム名・会場で検索したり、月で絞り込んだりできます。検索結果も最新20件まで表示します。「開く」を押すと、その試合を開いて見直せます。今入力中の試合は自動で保存されます。</p>
       <div class="game-list-tools">
         <input type="search" id="gameListSearch" placeholder="大会名・チーム名・会場で検索" aria-label="試合を検索">
         <select id="gameListMonth" aria-label="月で絞り込み"><option value="">すべての月</option></select>
@@ -284,7 +285,7 @@
     <div id="settingsMain">
     <h2>設定・その他</h2>
     <h2>試合一覧</h2>
-    <p class="hint">過去の試合を細い行の一覧で見返せます（最大200件まで保存）。検索と月での絞り込みができます。</p>
+    <p class="hint">過去の試合を細い行の一覧で見返せます（最大200件まで保存、表示は最新20件まで）。検索と月での絞り込みができます。</p>
     <div>
       <button id="btnOpenGameList" type="button" class="btn-line">📋 試合一覧を開く</button>
     </div>

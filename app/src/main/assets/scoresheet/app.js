@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.58';
-var APP_VERSION_CODE = 59;
+var APP_VERSION = '1.59';
+var APP_VERSION_CODE = 60;
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -2234,8 +2234,12 @@ document.getElementById('btnExitPractice').addEventListener('click', exitPractic
    PDF保存を忘れても記録が消えないようにするため。最大200試合。
    試合情報タブの「過去の試合」と、設定タブから開く「試合一覧」
    （検索・月絞り込み付きの細い行の一覧）は、同じ保存データを
-   共通の要約・開く・削除の処理で表示する。 */
+   共通の要約・開く・削除の処理で表示する。
+   保存は最大200件。表示は試合情報タブで最新10件まで、
+   設定の試合一覧（検索結果を含む）で最新20件まで。 */
 var ARCHIVE_MAX = 200;
+var ARCHIVE_INFO_DISPLAY_MAX = 10;
+var GAME_LIST_DISPLAY_MAX = 20;
 function gameHasContent(s) {
   return !!(s.events.length || s.fouls.length || s.teams.A.name || s.teams.B.name || s.game.tournament);
 }
@@ -2275,6 +2279,13 @@ function archiveSummary(item) {
     search: [date, game.tournament || '', game.venue || '', nameA, nameB].join(' ').toLowerCase()
   };
 }
+function archiveButtons(i) {
+  return '<div class="archive-btns"><button type="button" data-arch-open="' + i + '">開く</button>' +
+    '<button type="button" data-arch-del="' + i + '">削除</button></div>';
+}
+function archiveEntries(a) {
+  return a.map(function (item, i) { return { i: i, s: archiveSummary(item) }; });
+}
 function renderArchive() {
   var root = document.getElementById('archiveList');
   if (!root) return;
@@ -2283,11 +2294,12 @@ function renderArchive() {
     root.innerHTML = '<p class="hint">保存された試合はまだありません。「新しい試合」を始めると、入力済みの試合は自動でここに保存されます。</p>';
     return;
   }
-  root.innerHTML = a.map(function (item, i) {
-    var s = archiveSummary(item);
-    return '<div class="archive-item"><div class="archive-main">' + esc(s.date + ' ' + s.tournament) + '<br>' + esc(s.vs) + '</div>' +
-      '<div class="archive-btns"><button type="button" data-arch-open="' + i + '">開く</button>' +
-      '<button type="button" data-arch-del="' + i + '">削除</button></div></div>';
+  var shown = archiveEntries(a).slice(0, ARCHIVE_INFO_DISPLAY_MAX);
+  root.innerHTML = (a.length > shown.length
+    ? '<p class="hint">最新' + shown.length + '件を表示しています（全' + a.length + '件保存）。古い試合は設定タブの「試合一覧」で検索できます。</p>'
+    : '') + shown.map(function (r) {
+    return '<div class="archive-item"><div class="archive-main">' + esc(r.s.date + ' ' + r.s.tournament) + '<br>' + esc(r.s.vs) + '</div>' +
+      archiveButtons(r.i) + '</div>';
   }).join('');
 }
 /* 設定タブの試合一覧：細い行で並べ、検索語と月で絞り込む。
@@ -2298,10 +2310,10 @@ function renderGameList() {
   var a = loadArchive();
   var monthSel = document.getElementById('gameListMonth');
   var searchEl = document.getElementById('gameListSearch');
+  var entries = archiveEntries(a);
   var months = [];
-  a.forEach(function (item) {
-    var m = archiveSummary(item).month;
-    if (m && months.indexOf(m) < 0) months.push(m);
+  entries.forEach(function (r) {
+    if (r.s.month && months.indexOf(r.s.month) < 0) months.push(r.s.month);
   });
   months.sort().reverse();
   var curMonth = monthSel ? monthSel.value : '';
@@ -2312,32 +2324,31 @@ function renderGameList() {
     monthSel.value = months.indexOf(curMonth) >= 0 ? curMonth : '';
   }
   var q = searchEl ? searchEl.value.trim().toLowerCase() : '';
-  var rows = [];
-  a.forEach(function (item, i) {
-    var s = archiveSummary(item);
-    if (monthSel && monthSel.value && s.month !== monthSel.value) return;
-    if (q && s.search.indexOf(q) < 0) return;
-    rows.push({ i: i, s: s });
+  var rows = entries.filter(function (r) {
+    if (monthSel && monthSel.value && r.s.month !== monthSel.value) return false;
+    return !q || r.s.search.indexOf(q) >= 0;
   });
+  var shown = rows.slice(0, GAME_LIST_DISPLAY_MAX);
   var countEl = document.getElementById('gameListCount');
   if (countEl) {
-    countEl.textContent = a.length
-      ? '全' + a.length + '件中 ' + rows.length + '件を表示しています（最大' + ARCHIVE_MAX + '件まで保存）。'
-      : '保存された試合はまだありません。「新しい試合」を始めると、入力済みの試合は自動でここに保存されます。';
+    countEl.textContent = !a.length
+      ? '保存された試合はまだありません。「新しい試合」を始めると、入力済みの試合は自動でここに保存されます。'
+      : rows.length === a.length
+        ? '全' + a.length + '件中 ' + shown.length + '件を表示しています（最大' + ARCHIVE_MAX + '件まで保存）。'
+        : '全' + a.length + '件中、条件に合う' + rows.length + '件のうち ' + shown.length + '件を表示しています（最大' + ARCHIVE_MAX + '件まで保存）。';
   }
   if (!rows.length) {
     root.innerHTML = a.length ? '<p class="hint">条件に合う試合がありません。検索語や月を変えてみてください。</p>' : '';
     return;
   }
-  root.innerHTML = rows.map(function (r) {
+  root.innerHTML = shown.map(function (r) {
     var s = r.s;
     return '<div class="game-row">' +
       '<div class="game-row-main"><span class="game-row-date">' + esc(s.date || '日付なし') + '</span>' +
       '<span class="game-row-title">' + esc(s.tournament) + '</span>' +
       '<span class="game-row-vs">' + esc(s.vs) + '</span>' +
       (s.venue ? '<span class="game-row-venue">' + esc(s.venue) + '</span>' : '') + '</div>' +
-      '<div class="archive-btns"><button type="button" data-arch-open="' + r.i + '">開く</button>' +
-      '<button type="button" data-arch-del="' + r.i + '">削除</button></div></div>';
+      archiveButtons(r.i) + '</div>';
   }).join('');
 }
 function refreshArchiveViews() { renderArchive(); renderGameList(); }
