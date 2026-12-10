@@ -9,8 +9,10 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.59';
-var APP_VERSION_CODE = 60;
+var APP_VERSION = '1.60';
+var APP_VERSION_CODE = 61;
+/* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
+var TEAMS = ['A', 'B'];
 
 var STORE_KEY = 'basketball-scoresheet-v1';
 var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
@@ -18,7 +20,7 @@ var ARCHIVE_KEY = 'basketball-scoresheet-archive-v1';
 var PRACTICE_ARCHIVE_KEY = 'basketball-scoresheet-practice-archive-v1';
 var MODE_KEY = 'basketball-scoresheet-mode-v1';
 function isPractice() {
-  try { return localStorage.getItem(MODE_KEY) === 'practice'; } catch (e) { return false; }
+  return readText(MODE_KEY) === 'practice';
 }
 function storeKey() { return isPractice() ? PRACTICE_KEY : STORE_KEY; }
 function archiveKey() { return isPractice() ? PRACTICE_ARCHIVE_KEY : ARCHIVE_KEY; }
@@ -39,6 +41,10 @@ function writeJson(key, value) {
 }
 function writeText(key, value) {
   try { localStorage.setItem(key, value); } catch (e) {}
+}
+/* 生文字列の読み出し。読めない場合は null（従来の直接 getItem と同じ） */
+function readText(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
 }
 /* 状態データ（JSON 化できるものだけ）のディープコピー */
 function deepCopy(o) { return JSON.parse(JSON.stringify(o)); }
@@ -101,7 +107,7 @@ function normalizeTimeouts(s) {
   if (!s.timeouts) s.timeouts = { A: {}, B: {} };
   if (!s.toSeq) s.toSeq = { A: {}, B: {} };
   var ql = stateQLen(s);
-  ['A', 'B'].forEach(function (t) {
+  TEAMS.forEach(function (t) {
     if (!s.timeouts[t]) s.timeouts[t] = {};
     Object.keys(s.timeouts[t]).forEach(function (q) {
       var arr = s.timeouts[t][q];
@@ -136,6 +142,8 @@ function loadFrom(key) {
 function load() { return loadFrom(storeKey()); }
 var S = load() || defaultState();
 function save() { writeJson(storeKey(), S); }
+/* 記録系の変更後に共通で呼ぶ保存＋再描画（記録タブとシート） */
+function saveAndRenderRecordSheet() { save(); renderRecord(); renderSheet(); }
 function snapshot() {
   S.history.push(JSON.stringify({
     events: S.events, fouls: S.fouls,
@@ -150,7 +158,7 @@ function undo() {
   S.events = d.events; S.fouls = d.fouls;
   S.participation = d.participation; S.timeouts = d.timeouts;
   S.toSeq = d.toSeq || { A: {}, B: {} };
-  save(); renderRecord(); renderSheet(); renderFix();
+  saveAndRenderRecordSheet(); renderFix();
 }
 
 /* ---------- ユーティリティ ---------- */
@@ -442,7 +450,7 @@ function toggleStarter(t, idx) {
 }
 function renderRoster() {
   var root = document.getElementById('rosterEditors');
-  root.innerHTML = ['A', 'B'].map(function (t) {
+  root.innerHTML = TEAMS.map(function (t) {
     var team = S.teams[t];
     var rows = team.players.map(function (p, i) {
       return '<tr><td>' + (i + 1) + '</td>' +
@@ -546,7 +554,7 @@ function openRosterLoad(t) {
   var arc = [];
   try { arc = loadArchive() || []; } catch (e) {}
   arc.forEach(function (g, gi) {
-    ['A', 'B'].forEach(function (side) {
+    TEAMS.forEach(function (side) {
       var tm = g.state && g.state.teams ? g.state.teams[side] : null;
       if (!tm || !(tm.name || tm.players.some(function (p) { return p.name || p.no; }))) return;
       var sub = '過去の試合';
@@ -711,7 +719,7 @@ function updateTfBar() {
   var el = document.getElementById('tfBar');
   if (!el) return;
   var qText = S.quarter === 'OT' ? '延長' : ('Q' + S.quarter);
-  el.innerHTML = ['A', 'B'].map(function (t) {
+  el.innerHTML = TEAMS.map(function (t) {
     var name = S.teams[t].name || ('チーム' + t);
     return '<span class="tf-chip"><span class="tf-team">' + esc(name) + '</span>' +
       '<span class="tf-label">' + qText + ' チームファウル</span>' +
@@ -725,7 +733,7 @@ function renderRecord() {
   });
   updateTfBar();
   var root = document.getElementById('recordPanels');
-  root.innerHTML = ['A', 'B'].map(function (t) {
+  root.innerHTML = TEAMS.map(function (t) {
     var team = S.teams[t];
     var q = S.quarter;
     var pool = timeoutPool(q);
@@ -806,7 +814,7 @@ function addScore(team, idx, pts) {
   snapshot();
   S.events.push({ team: team, idx: idx, no: S.teams[team].players[idx].no, pts: pts, q: S.quarter, seq: nextSeq() });
   markPlayerIn(team, idx);
-  save(); renderRecord(); renderSheet();
+  saveAndRenderRecordSheet();
   return true;
 }
 function addFoul(team, who, type) {
@@ -814,7 +822,7 @@ function addFoul(team, who, type) {
   snapshot();
   S.fouls.push({ team: team, who: who, type: type, q: S.quarter, seq: nextSeq() });
   if (typeof who === 'number') markPlayerIn(team, who);
-  save(); renderRecord(); renderSheet();
+  saveAndRenderRecordSheet();
   return true;
 }
 
@@ -831,7 +839,7 @@ document.getElementById('recordPanels').addEventListener('click', function (e) {
     snapshot();
     var pr = S.participation[t][i2] || (S.participation[t][i2] = {});
     if (pr['in']) delete pr['in']; else pr['in'] = S.quarter;
-    save(); renderRecord(); renderSheet();
+    saveAndRenderRecordSheet();
   } else if (act === 'foul') {
     foulTarget = { team: t, who: b.dataset.who !== undefined ? b.dataset.who : Number(b.dataset.idx) };
     openFoulModal();
@@ -842,7 +850,7 @@ document.getElementById('recordPanels').addEventListener('click', function (e) {
     snapshot();
     S.timeouts[t][dq].splice(Number(b.dataset.i), 1);
     if (S.toSeq && S.toSeq[t] && S.toSeq[t][dq]) S.toSeq[t][dq].splice(Number(b.dataset.i), 1);
-    save(); renderRecord(); renderSheet();
+    saveAndRenderRecordSheet();
   }
 });
 
@@ -900,7 +908,7 @@ function addTimeout(team, minute) {
   if (!S.toSeq[team]) S.toSeq[team] = {};
   var sarr = S.toSeq[team][S.quarter] || (S.toSeq[team][S.quarter] = []);
   sarr.push(nextSeq());
-  save(); renderRecord(); renderSheet();
+  saveAndRenderRecordSheet();
   return true;
 }
 /* タイムアウトの経過分ピッカー */
@@ -941,7 +949,7 @@ document.getElementById('toCancel').addEventListener('click', closeToModal);
 function ensureSeq() {
   var changed = false;
   if (!S.toSeq) { S.toSeq = { A: {}, B: {} }; changed = true; }
-  ['A', 'B'].forEach(function (t) {
+  TEAMS.forEach(function (t) {
     if (!S.toSeq[t]) { S.toSeq[t] = {}; changed = true; }
     Object.keys(S.timeouts[t] || {}).forEach(function (q) {
       var arr = S.timeouts[t][q] || [];
@@ -954,7 +962,7 @@ function ensureSeq() {
   function see(v) { if (typeof v === 'number' && v > max) max = v; }
   S.events.forEach(function (e) { see(e.seq); });
   S.fouls.forEach(function (f) { see(f.seq); });
-  ['A', 'B'].forEach(function (t) {
+  TEAMS.forEach(function (t) {
     Object.keys(S.toSeq[t]).forEach(function (q) { S.toSeq[t][q].forEach(see); });
   });
   var next = max + 1;
@@ -962,7 +970,7 @@ function ensureSeq() {
   ['1', '2', '3', '4', 'OT'].forEach(function (q) {
     S.events.forEach(function (e) { if (e.q === q && typeof e.seq !== 'number') { e.seq = next++; changed = true; } });
     S.fouls.forEach(function (f) { if (f.q === q && typeof f.seq !== 'number') { f.seq = next++; changed = true; } });
-    ['A', 'B'].forEach(function (t) {
+    TEAMS.forEach(function (t) {
       var sarr = (S.toSeq[t] || {})[q] || [];
       for (var j = 0; j < sarr.length; j++) {
         if (typeof sarr[j] !== 'number') { sarr[j] = next++; changed = true; }
@@ -1007,7 +1015,7 @@ function fixItems() {
   S.fouls.forEach(function (f, i) {
     items.push({ kind: 'foul', i: i, team: f.team, q: f.q, ai: -1, seq: f.seq });
   });
-  ['A', 'B'].forEach(function (t) {
+  TEAMS.forEach(function (t) {
     Object.keys(S.timeouts[t] || {}).forEach(function (q) {
       (S.timeouts[t][q] || []).forEach(function (m, j) {
         var s = (S.toSeq && S.toSeq[t] && S.toSeq[t][q]) ? S.toSeq[t][q][j] : null;
@@ -1442,7 +1450,7 @@ function drawSheetCanvas() {
   });
 
   /* ---------- チームブロック（選手・コーチ） ---------- */
-  ['A', 'B'].forEach(function (tt) {
+  TEAMS.forEach(function (tt) {
     var team = teams[tt];
     var pfouls = foulsByWho(tt);
     var part = S.participation[tt] || {};
@@ -1523,7 +1531,7 @@ function drawSheetCanvas() {
   });
 
   /* ---------- タイムアウト（区分ごとに、取った順に枠へ経過分を記入） ---------- */
-  ['A', 'B'].forEach(function (tt) {
+  TEAMS.forEach(function (tt) {
     ['H1', 'H2', 'OT'].forEach(function (pool) {
       var entries = [];
       Object.keys(S.timeouts[tt] || {}).forEach(function (qq) {
@@ -1543,7 +1551,7 @@ function drawSheetCanvas() {
   });
 
   /* ---------- チームファウル（印刷済みの数字の上に × ） ---------- */
-  ['A', 'B'].forEach(function (tt) {
+  TEAMS.forEach(function (tt) {
     var counts = {};
     S.fouls.forEach(function (f) {
       /* コーチ・ベンチのテクニカル（C/B）とマンツーマンペナルティ（M）は
@@ -1680,7 +1688,7 @@ function drawSheetCanvas() {
 
   /* ---------- 締めの線（試合終了時のみ） ---------- */
   if (game.finished) {
-    ['A', 'B'].forEach(function (tt) {
+    TEAMS.forEach(function (tt) {
       var team = teams[tt];
       var rosterSize = team.players.length;
       var nReg = lastRegisteredCount(team.players);
@@ -1738,7 +1746,7 @@ function drawSheetCanvas() {
     });
     /* 7. ランニングスコア：チームごとに、最終得点の直下からグループ下端まで斜線。
        最終グループより後ろのグループは全体に斜線 */
-    ['A', 'B'].forEach(function (tt) {
+    TEAMS.forEach(function (tt) {
       var tot = totals[tt];
       if (tot <= 0) {
         /* 0点のチームも、自チームの2列だけを通して全面に斜線を引く */
@@ -1770,7 +1778,7 @@ function drawSheetCanvas() {
      使用した枠と未使用の枠の間へ濃色（黒）で太線を引く。 */
   var pastHalf = game.finished || ['3', '4', '5'].indexOf(qKey(S.quarter)) !== -1;
   if (pastHalf) {
-    ['A', 'B'].forEach(function (tt) {
+    TEAMS.forEach(function (tt) {
       var team = teams[tt];
       var nRegT = lastRegisteredCount(team.players);
       var pfoulsT = foulsByWho(tt);
@@ -2179,7 +2187,7 @@ function practiceSeed() {
 /* 保存済みの練習データが旧見本（各チーム10人）のままかどうか */
 function isOldPracticeSeed(st) {
   if (!st || !st.teams) return false;
-  return ['A', 'B'].every(function (t) {
+  return TEAMS.every(function (t) {
     var ps = (st.teams[t] && st.teams[t].players) || [];
     for (var i = 0; i < 10; i++) {
       if (!ps[i] || ps[i].name !== PRACTICE_POOL[t][i][1]) return false;
@@ -2199,7 +2207,7 @@ function updatePracticeUI() {
 }
 function stateHasPlayers(st) {
   if (!st || !st.teams) return false;
-  return ['A', 'B'].some(function (t) {
+  return TEAMS.some(function (t) {
     return (st.teams[t].players || []).some(function (p) {
       return ((p.no || '') + '').trim() || ((p.name || '') + '').trim();
     });
@@ -2559,9 +2567,7 @@ renderAutoBackupInfo();
    バックアップの対象キーには含めない（背景・テーマ設定と同じ扱い） */
 function onOffSetting(key) {
   var setting = {
-    enabled: function () {
-      try { return localStorage.getItem(key) !== 'off'; } catch (e) { return true; }
-    },
+    enabled: function () { return readText(key) !== 'off'; },
     bind: function (checkboxId, onChange) {
       var el = document.getElementById(checkboxId);
       if (!el) return;
@@ -2615,10 +2621,8 @@ voiceVibrateSetting.bind('chkVoiceVibrate');
 var THEME_KEY = 'basketball-scoresheet-theme-v1';
 var THEME_NAMES = ['asanoha', 'ichimatsu', 'shippou', 'kikkou', 'stripe', 'dot', 'argyle', 'chevron'];
 var themeName = '';
-try {
-  var themeRaw = localStorage.getItem(THEME_KEY);
-  if (themeRaw && THEME_NAMES.indexOf(themeRaw) >= 0) themeName = themeRaw;
-} catch (e) {}
+var themeRaw = readText(THEME_KEY);
+if (themeRaw && THEME_NAMES.indexOf(themeRaw) >= 0) themeName = themeRaw;
 function applyTheme() {
   if (!document.body) return;
   if (themeName) document.body.setAttribute('data-theme', themeName);
@@ -2638,7 +2642,7 @@ function applyTheme() {
     if (!btn) return;
     var v = btn.getAttribute('data-theme');
     themeName = (v && THEME_NAMES.indexOf(v) >= 0) ? v : '';
-    try { localStorage.setItem(THEME_KEY, themeName); } catch (e) {}
+    writeText(THEME_KEY, themeName);
     applyTheme();
   });
 })();
@@ -2652,7 +2656,7 @@ applyTheme();
 var BG_KEY = 'basketball-scoresheet-bg-v1';
 var bgSetting = { kind: 'default', color: '', data: '', overlay: 85 };
 try {
-  var bgRaw = localStorage.getItem(BG_KEY);
+  var bgRaw = readText(BG_KEY);
   if (bgRaw) {
     var bgParsed = JSON.parse(bgRaw);
     if (bgParsed && (bgParsed.kind === 'color' || bgParsed.kind === 'image')) {
@@ -2908,7 +2912,7 @@ function voiceVibrateRecorded() {
 /* 記録件数（得点＋ファウル＋タイムアウト）。音声で記録が1件入ったかの判定に使う */
 function voiceRecordCount() {
   var n = (S.events || []).length + (S.fouls || []).length;
-  ['A', 'B'].forEach(function (t) {
+  TEAMS.forEach(function (t) {
     var byQ = (S.timeouts || {})[t] || {};
     Object.keys(byQ).forEach(function (q) { n += (byQ[q] || []).length; });
   });
@@ -4165,7 +4169,7 @@ function checkForUpdate() {
       if (!info || typeof info.versionCode !== 'number') return;
       if (info.versionCode <= APP_VERSION_CODE) return;
       var dismissed = 0;
-      try { dismissed = parseInt(localStorage.getItem(UPDATE_DISMISS_KEY) || '0', 10) || 0; } catch (e) {}
+      dismissed = parseInt(readText(UPDATE_DISMISS_KEY) || '0', 10) || 0;
       if (dismissed >= info.versionCode) return;
       showUpdateBanner(info);
     })
@@ -4193,7 +4197,7 @@ function showUpdateBanner(info) {
   close.setAttribute('aria-label', '閉じる');
   close.textContent = '×';
   close.addEventListener('click', function () {
-    try { localStorage.setItem(UPDATE_DISMISS_KEY, String(info.versionCode)); } catch (e) {}
+    writeText(UPDATE_DISMISS_KEY, String(info.versionCode));
     bar.remove();
   });
   bar.appendChild(msg);

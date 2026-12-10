@@ -251,7 +251,7 @@ button.practice-open {
   #recordPanels .team-panel.panel-hidden { display: block; }
   #tab-record > *:not(#recordSheetSide) { grid-column: 1; }
   #recordSheetSide {
-    display: block; grid-column: 2; grid-row: 6 / span 2;
+    display: block; grid-column: 2; grid-row: 1 / span 6;
     /* アプリバー（実測高）＋タブ（約48px）の下に張り付くようにする。
        top が小さいとシートの上端（ロゴ部分）がタブの裏に隠れてしまう */
     position: sticky; top: calc(var(--appbar-h, 45px) + 55px);
