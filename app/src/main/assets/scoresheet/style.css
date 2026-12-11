@@ -117,53 +117,62 @@ table.roster input.lic { text-align: center; }
 .to-chips { font-size: 12px; color: #555; margin: 6px 0; min-height: 0; }
 .to-chips .chip { background: #eef; border-radius: 10px; padding: 2px 8px; margin-right: 4px; display: inline-block; }
 .to-chips .chip b { color: #c62828; margin-left: 3px; padding: 4px; }
-.player-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.player-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 6px; }
 .player-card {
-  display: flex; flex-direction: column; justify-content: center; gap: 3px;
-  width: 100%; min-height: 56px; padding: 7px 8px; text-align: left;
-  background: #fff; border: 1px solid #cfd8dc; border-radius: 8px; font-size: 13px; color: #222;
+  display: block; width: 100%; min-width: 0; min-height: 52px; text-align: left;
+  background: #fff; border: 2px solid #cfd8dc; border-radius: 8px;
+  padding: 7px 8px; font-size: 14px; color: #222; cursor: pointer;
 }
 .panel-b .player-card { background: #f7fbff; }
-.player-card.in { border-color: #33691e; box-shadow: inset 0 0 0 1px #33691e; }
+.player-card.playing { border-color: #33691e; background: #f1f8e9; }
+.panel-b .player-card.playing { background: #e8f5e9; }
+.player-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
 .player-card.warn4 { background: #fff3e0; }
 .player-card.out { opacity: .45; }
 .pcard-main { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.pcard-main .pno { font-weight: bold; font-size: 16px; white-space: nowrap; }
-.pcard-main .pname-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.pcard-main .foulcount { color: #c62828; font-size: 12px; white-space: nowrap; margin-left: auto; }
-.pcard-badges { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.player-card .pno { font-size: 19px; font-weight: bold; min-width: 26px; text-align: center; }
+.player-card .pname-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-card .foulcount { color: #c62828; font-size: 12px; font-weight: bold; white-space: nowrap; }
+.pcard-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 3px; min-height: 18px; }
 .pcard-badges .pbadges { display: inline-flex; gap: 6px; }
 .pstatus { border-radius: 8px; padding: 1px 7px; font-size: 12px; font-weight: bold; white-space: nowrap; }
 .pstatus.in { background: #33691e; color: #fff; }
 .pstatus.played { background: #e8f5e9; color: #33691e; border: 1px solid #aed581; }
 .foulwarn { background: var(--accent2); color: #fff; border-radius: 8px; padding: 1px 7px; font-size: 12px; font-weight: bold; white-space: nowrap; }
 
-/* 直前の記録バー：選手一覧をスクロールしても見えるようタブ帯の下に張り付く */
-.last-record {
-  display: flex; align-items: center; gap: 8px;
-  position: sticky; top: calc(var(--appbar-h, 45px) + 46px); z-index: 10;
-  background: #fff8e1; border: 2px solid var(--accent); border-radius: 8px;
-  padding: 6px 8px; margin-bottom: 10px; box-shadow: 0 2px 6px rgba(0,0,0,.15);
+/* 記録ドック：直前の記録（直す／キャンセル）＋選んだ選手の操作ボタン。
+   選手一覧をスクロールしても画面下に張り付く（ミニバス用と同じ） */
+#recordDock {
+  position: sticky; bottom: 8px; z-index: 15; margin-top: 10px;
+  background: #fff; border: 2px solid var(--accent); border-radius: 10px;
+  padding: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.25);
 }
-.last-record-text { flex: 1; min-width: 0; font-size: 12.5px; font-weight: bold; line-height: 1.35; overflow-wrap: anywhere; }
-.last-record button {
-  min-height: 44px; min-width: 56px; padding: 8px 10px; border-radius: 8px;
-  font-size: 14px; font-weight: bold; border: 1px solid var(--accent);
-  background: #fff; color: var(--accent); white-space: nowrap;
+.dock-last { display: flex; align-items: center; gap: 6px; }
+.dock-last-text { flex: 1; min-width: 0; font-size: 13px; font-weight: bold; overflow-wrap: anywhere; }
+.dock-last button {
+  border-radius: 8px; padding: 10px 14px; font-size: 14px; font-weight: bold;
+  min-height: 44px; white-space: nowrap; cursor: pointer;
 }
-.last-record button:disabled { opacity: .4; }
-
-/* 選手タップ時の記録ボタン */
-.player-pts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
-.player-pts button {
-  min-height: 56px; border: none; border-radius: 8px; background: var(--accent);
-  color: #fff; font-size: 18px; font-weight: bold;
+.dock-fix { background: var(--accent); color: #fff; border: none; }
+.dock-cancel { background: #fff; color: #c62828; border: 2px solid #c62828; }
+.dock-last button:disabled { opacity: .4; cursor: default; }
+.dock-hint { font-size: 13px; color: #666; padding: 8px 2px 2px; }
+.dock-player { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.dock-who { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1 1 120px; }
+.dock-team { font-size: 12px; font-weight: bold; color: #555; white-space: nowrap; }
+.dock-b .dock-team { color: #1565c0; }
+.dock-no { font-size: 22px; font-weight: bold; }
+.dock-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: bold; }
+.dock-btns { display: flex; gap: 6px; margin-left: auto; }
+.dock-btns button {
+  border: none; border-radius: 8px; font-weight: bold; cursor: pointer;
+  min-width: 44px; min-height: 48px; padding: 10px 8px; font-size: 16px; white-space: nowrap;
 }
-.player-sub-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-.player-sub-btns button { min-height: 52px; border-radius: 8px; font-size: 16px; font-weight: bold; }
-.player-sub-btns .player-foul-btn { background: #fff; color: #c62828; border: 2px solid #c62828; }
-#playerPlayBtn { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; }
-#playerPlayBtn.on { background: #33691e; color: #fff; }
+.dock-btns button.pts { background: var(--accent); color: #fff; }
+.dock-btns button.foul { background: #fff; color: #c62828; border: 2px solid #c62828; }
+.dock-btns button.play { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; font-size: 14px; }
+.dock-btns button.play.on { background: #33691e; color: #fff; }
+.dock-btns button.dock-close { background: #eceff1; color: #555; min-width: 40px; }
 
 /* れんしゅうモード */
 .practice-banner {
