@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.62</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.63</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -365,6 +365,19 @@
     <div id="rosterModalList" class="pick-list"></div>
     <div class="modal-row">
       <button type="button" class="cancel" id="rosterModalCancel">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- 交代相手の選択（出場中が5人のときに新しい選手を出す場合） -->
+<div id="subModal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="subModalTitle">交代する選手</h3>
+    <p class="hint" id="subModalHint"></p>
+    <div id="subModalList" class="pick-list"></div>
+    <div class="modal-row">
+      <button type="button" id="subModalAdd">交代せず出場だけ追加</button>
+      <button type="button" class="cancel" id="subModalCancel">キャンセル</button>
     </div>
   </div>
 </div>

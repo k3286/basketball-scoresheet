@@ -489,6 +489,9 @@ button.practice-open {
 .pick-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; max-height: 50vh; overflow-y: auto; }
 .pick-item { text-align: left; padding: 11px 12px; border: 1px solid #999; background: #fff; border-radius: 8px; font-size: 15px; }
 .pick-item .pick-sub { display: block; font-size: 12px; color: #666; margin-top: 2px; }
+/* 交代相手の選択：タップしやすい高さにする */
+#subModal .pick-item { min-height: 44px; }
+#subModalAdd { border: 1px solid #999; background: #fff; border-radius: 8px; font-size: 14px; }
 /* 長い項目名（ショットクロックオペレイター）は途中で改行させず、少し小さめに1行に収める */
 .form-grid label.long-label { white-space: nowrap; font-size: 12.5px; letter-spacing: -0.3px; }
 .part-status { font-size: 12px; color: #33691e; margin: 2px 0 4px; }
