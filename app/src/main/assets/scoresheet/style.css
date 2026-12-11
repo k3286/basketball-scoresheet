@@ -163,7 +163,7 @@ table.roster input.lic { text-align: center; }
 .dock-b .dock-team { color: #1565c0; }
 .dock-no { font-size: 22px; font-weight: bold; }
 .dock-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: bold; }
-.dock-btns { display: flex; gap: 6px; margin-left: auto; }
+.dock-btns { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
 .dock-btns button {
   border: none; border-radius: 8px; font-weight: bold; cursor: pointer;
   min-width: 44px; min-height: 48px; padding: 10px 8px; font-size: 16px; white-space: nowrap;
@@ -173,6 +173,7 @@ table.roster input.lic { text-align: center; }
 .dock-btns button.play { background: #f1f8e9; color: #33691e; border: 1px solid #aed581; font-size: 14px; }
 .dock-btns button.play.on { background: #33691e; color: #fff; }
 .dock-btns button.dock-close { background: #eceff1; color: #555; min-width: 40px; }
+.dock-btns button.dock-reset { background: #fff; color: #555; border: 1px solid #bdbdbd; font-size: 13px; }
 
 /* れんしゅうモード */
 .practice-banner {
