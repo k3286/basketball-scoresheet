@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.63';
-var APP_VERSION_CODE = 64;
+var APP_VERSION = '1.64';
+var APP_VERSION_CODE = 65;
 /* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
 var TEAMS = ['A', 'B'];
 
@@ -70,7 +70,7 @@ function defaultState() {
     quarter: '1',
     events: [],        // {team, idx, no, pts, q} 得点イベント（時系列）
     fouls: [],         // {team, who: 選手index | 'coach' | 'acoach', type, q}
-    participation: { A: {}, B: {} }, // idx -> { q: 's'(先発/) | 'i'(途中\) }
+    participation: { A: {}, B: {} }, // idx -> { 'in': 最初に出場したQ, on: いま出場中か }
     timeouts: { A: {}, B: {} },      // q -> [経過分,...]（前半2・後半3・延長3まで）
     toSeq: { A: {}, B: {} },         // timeouts と同じ形で、入力順(seq)を並行保持
     seqNext: 1,                      // 次に割り当てる入力順(seq)
@@ -655,9 +655,26 @@ function onCourtCount(t) {
   S.teams[t].players.forEach(function (pl, idx) { if (pl && isOnCourt(t, idx)) n++; });
   return n;
 }
-/* 出場中選手の一覧 [{p, i}]（交代相手の選択表示に使う） */
+/* 背番号の数値（番号なし・数字でないものは後ろに回す） */
+function jerseyNum(p) {
+  var n = parseInt(p && p.no, 10);
+  return isNaN(n) ? Infinity : n;
+}
+/* 番号順（同番号は登録順）。表示順だけの並べ替えで、元の配列は変えない */
+function byJersey(a, b) {
+  return (jerseyNum(a.p) - jerseyNum(b.p)) || (a.i - b.i);
+}
+/* 出場中選手の一覧 [{p, i}]（交代相手の選択表示に使う。番号順） */
 function onCourtList(t) {
-  return registeredList(t).filter(function (x) { return isOnCourt(t, x.i); });
+  return registeredList(t).filter(function (x) { return isOnCourt(t, x.i); }).sort(byJersey);
+}
+/* 記録タブの選手カードの表示順：出場中を先に、その中では番号順。
+   出場していない選手も番号順。記録データやシートの並びには影響しない */
+function recordCardList(t) {
+  return registeredList(t).sort(function (a, b) {
+    var d = (isOnCourt(t, b.i) ? 1 : 0) - (isOnCourt(t, a.i) ? 1 : 0);
+    return d || byJersey(a, b);
+  });
 }
 /* 得点・ファウル記録時の自動出場を付けてよいか。
    出場中が5人未満のときだけ自動で入れ、5人以上いるときは勝手に増やさない
@@ -675,8 +692,6 @@ function participationStatusText(t) {
   return '出場済み ' + played + '人／登録 ' + reg.length + '人';
 }
 
-/* 記録タブで表示中のチーム（A/B切替式。両チーム分を縦に並べると長すぎるため、
-   選択中のチームだけ大きく表示する。切替ボタンには両チームのスコアを出す） */
 /* 記録タブの「説明」トグル：音声コマンド例などの説明文は初期状態では
    折りたたみ、選手行が最初の画面に入るようにする（ミニバス用と同じ仕様） */
 var btnRecordHelp = document.getElementById('btnRecordHelp');
@@ -755,6 +770,9 @@ function renderRecordDock() {
       '<span class="dock-name">' + esc(selPlayer.name || '（無名）') + '</span></span>' +
       '<span class="dock-btns">' +
       '<button type="button" class="play' + (part ? ' on' : '') + '" data-act="play" data-team="' + t + '" data-idx="' + i + '">' + (part ? '出場中' : '出場') + '</button>' +
+      (playerHasPlayed(t, i)
+        ? '<button type="button" class="dock-reset" data-act="resetplay" data-team="' + t + '" data-idx="' + i + '">未出場に戻す</button>'
+        : '') +
       '<button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="1">+1</button>' +
       '<button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="2">+2</button>' +
       '<button type="button" class="pts" data-act="score" data-team="' + t + '" data-idx="' + i + '" data-pts="3">+3</button>' +
@@ -787,6 +805,27 @@ function togglePlayerIn(team, idx) {
   snapshot();
   setOnCourt(team, idx, true);
   saveAndRenderRecordSheet();
+}
+
+/* 間違えて出場にした選手を未出場に戻す（出場印・出場中・先発指定を消す）。
+   得点・ファウルの記録がある選手は、記録と食い違うため戻せない
+   （先に「修正」タブでその選手の記録を消す／付け替えること） */
+function clearParticipation(team, idx) {
+  var hasRecord = S.events.some(function (e) { return e.team === team && e.idx === idx; }) ||
+    S.fouls.some(function (f) { return f.team === team && f.who === idx; });
+  if (hasRecord) {
+    alert(playerLabel(team, idx) + ' には得点・ファウルの記録があるため、未出場に戻せません。\n' +
+      '先に「修正」タブで、その選手の記録を削除するか別の選手に付け替えてください。');
+    return;
+  }
+  var p = S.teams[team].players[idx] || {};
+  if (!confirm(playerLabel(team, idx) + ' を未出場に戻しますか？\n' +
+      'シートの出場印（Player in）も消えます。' +
+      (p.starter ? '\n先発の指定も外れます。' : ''))) return;
+  snapshot();
+  delete S.participation[team][idx];
+  if (p.starter) p.starter = false;
+  save(); renderRoster(); renderRecord(); renderSheet();
 }
 
 /* ---------- 交代相手の選択（出場中が5人のとき） ---------- */
@@ -884,7 +923,7 @@ function teamPanelHtml(t, q) {
     });
   });
   var toFull = timeoutPoolCount(t, q) >= TIMEOUT_POOL_MAX[pool];
-  var registered = registeredList(t);
+  var registered = recordCardList(t);
   var partStatus = participationStatusText(t);
   var cards = registered.length === 0
     ? '<p class="hint">「選手登録」タブで選手を登録してください。</p>'
@@ -983,6 +1022,8 @@ function handleRecordAction(e) {
   } else if (act === 'play') {
     setVoiceTeam(t);
     togglePlayerIn(t, Number(b.dataset.idx));
+  } else if (act === 'resetplay') {
+    clearParticipation(t, Number(b.dataset.idx));
   } else if (act === 'foul') {
     setVoiceTeam(t);
     foulTarget = { team: t, who: b.dataset.who !== undefined ? b.dataset.who : Number(b.dataset.idx) };
