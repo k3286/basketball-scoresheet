@@ -108,12 +108,23 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.65</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.66</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
     </div>
   </div>
+</div>
+
+<!-- 初回案内バナー（サンプル試合の5ステップ）。画面上部に張り付く -->
+<div id="guideBanner" class="guide-banner noprint" style="display:none" role="status">
+  <div class="guide-head">
+    <span class="guide-chip">サンプル試合</span>
+    <span class="guide-progress" id="guideProgress">1 / 5</span>
+    <button type="button" class="guide-close" id="guideClose">閉じる</button>
+  </div>
+  <div class="guide-title" id="guideTitle">選手をタップしてみましょう</div>
+  <div class="guide-bars" id="guideBars"><span></span><span></span><span></span><span></span><span></span></div>
 </div>
 
 <header id="appbar" class="noprint">
@@ -181,7 +192,7 @@
     </div>
     <div id="practiceSection">
       <h2>練習モード</h2>
-      <p class="hint">架空の試合（さくらバスケ対ひまわりバスケ）で、得点やファウルの入力を練習できます。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。</p>
+      <p class="hint">架空のサンプル試合（さくら対ひまわり）で、得点やファウルの入力を練習できます。審判・TOと会場も見本が入っています。本番のデータには影響しません。子どもや初めてテーブルオフィシャルをする人の練習にどうぞ。</p>
       <button id="btnPractice" type="button" class="practice-open">🎓 練習モードで開く</button>
     </div>
     <h2>過去の試合</h2>
@@ -343,6 +354,12 @@
       <label class="check"><input type="checkbox" id="chkVoiceVibrate"> 音声入力の振動（開始・記録の合図）</label>
     </div>
     <p class="hint">音声入力で聞き取りが始まったときと、記録が入ったときに振動で知らせます。振動が不要な場合はオフにしてください。設定はこの端末にだけ保存されます。</p>
+    <h2>初回案内・サンプル試合</h2>
+    <p class="hint">初めて開いたときに出る案内（サンプル試合「さくら対ひまわり」で、選手をタップ→点数→ファウル→タイムアウト→シートの5ステップ）を、もう一度表示できます。サンプル試合は練習モードのデータで、本番の試合とは別に保存されます。不要になったら削除できます。</p>
+    <div>
+      <button id="btnGuideReplay" type="button" class="btn-line">🧭 初回案内をもう一度見る</button>
+      <button id="btnDeleteSample" type="button" class="btn-line guide-delete-btn">🗑 サンプル試合を削除</button>
+    </div>
     <h2>アプリ情報</h2>
     <div class="info-list">
       <div class="info-row"><span>バージョン</span><span class="info-val" id="settingsVersion"></span></div>

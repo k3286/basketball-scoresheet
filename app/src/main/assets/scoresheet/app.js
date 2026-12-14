@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.65';
-var APP_VERSION_CODE = 66;
+var APP_VERSION = '1.66';
+var APP_VERSION_CODE = 67;
 /* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
 var TEAMS = ['A', 'B'];
 
@@ -19,6 +19,12 @@ var PRACTICE_KEY = 'basketball-scoresheet-practice-v1';
 var ARCHIVE_KEY = 'basketball-scoresheet-archive-v1';
 var PRACTICE_ARCHIVE_KEY = 'basketball-scoresheet-practice-archive-v1';
 var MODE_KEY = 'basketball-scoresheet-mode-v1';
+/* 初回案内（サンプル試合の5ステップ）の完了・進行中ステップ。
+   完了フラグが立つと自動表示は二度としない（設定から再表示はできる）。
+   進行中ステップは、案内の途中でアプリを閉じても続きから出せるよう残す */
+var GUIDE_DONE_KEY = 'basketball-scoresheet-guide-done-v1';
+var GUIDE_STEP_KEY = 'basketball-scoresheet-guide-step-v1';
+var guideStep = 0;   // 0=案内なし / 1〜5=表示中のステップ
 function isPractice() {
   return readText(MODE_KEY) === 'practice';
 }
@@ -49,6 +55,16 @@ function readText(key) {
 /* 状態データ（JSON 化できるものだけ）のディープコピー */
 function deepCopy(o) { return JSON.parse(JSON.stringify(o)); }
 
+/* 初回起動かどうかは、保存データが何も無いうちに判定しておく
+   （起動直後の初期化で保存が始まる前に見る必要がある）。
+   案内の自動開始はアプリ内（Androidブリッジあり）だけにする。
+   ブラウザで開いた確認・テスト環境では勝手に始めない */
+var SAVED_DATA_KEYS = [STORE_KEY, PRACTICE_KEY, ARCHIVE_KEY, PRACTICE_ARCHIVE_KEY,
+  MODE_KEY, GUIDE_DONE_KEY, GUIDE_STEP_KEY];
+var HAS_SAVED_DATA = SAVED_DATA_KEYS.some(function (k) { return readText(k) != null; });
+var GUIDE_FIRST_LAUNCH = !HAS_SAVED_DATA &&
+  !!(window.AndroidSave || window.AndroidUpdate);
+
 /* ---------- 状態 ---------- */
 function emptyPlayer() { return { no: '', name: '', license: '' }; }
 function emptyTeam(color) {
@@ -74,6 +90,7 @@ function defaultState() {
     timeouts: { A: {}, B: {} },      // q -> [経過分,...]（前半2・後半3・延長3まで）
     toSeq: { A: {}, B: {} },         // timeouts と同じ形で、入力順(seq)を並行保持
     seqNext: 1,                      // 次に割り当てる入力順(seq)
+    sample: false,                   // サンプル試合（練習モードの見本）かどうか
     history: []
   };
 }
@@ -216,18 +233,25 @@ function syncAppbarHeight() {
 syncAppbarHeight();
 window.addEventListener('resize', syncAppbarHeight);
 window.addEventListener('load', syncAppbarHeight);
-document.querySelectorAll('#tabs button').forEach(function (b) {
-  b.addEventListener('click', function () {
-    document.querySelectorAll('#tabs button').forEach(function (x) { x.classList.remove('active'); });
-    b.classList.add('active');
-    document.querySelectorAll('.tabpage').forEach(function (p) { p.classList.remove('active'); });
-    document.getElementById('tab-' + b.dataset.tab).classList.add('active');
-    /* タブを切り替えたら先頭から見えるようにする（前のタブのスクロール位置を引き継がない） */
-    window.scrollTo(0, 0);
-    if (b.dataset.tab === 'sheet') renderSheet();
-    if (b.dataset.tab === 'record') renderRecord();
-    if (b.dataset.tab === 'fix') renderFix();
+/* タブ切り替えの共通処理（タブボタンと初回案内から使う） */
+function switchTab(name) {
+  document.querySelectorAll('#tabs button').forEach(function (x) {
+    x.classList.toggle('active', x.dataset.tab === name);
   });
+  document.querySelectorAll('.tabpage').forEach(function (p) { p.classList.remove('active'); });
+  document.getElementById('tab-' + name).classList.add('active');
+  /* タブを切り替えたら先頭から見えるようにする（前のタブのスクロール位置を引き継がない） */
+  window.scrollTo(0, 0);
+  if (name === 'sheet') renderSheet();
+  if (name === 'record') renderRecord();
+  if (name === 'fix') renderFix();
+  /* 初回案内：最後のステップでシートを開いたら完了。
+     記録タブに戻ってきたときは強調を付け直す */
+  if (guideStep === 5 && name === 'sheet') finishGuide(true);
+  else if (guideStep > 0) applyGuideHighlight(false);
+}
+document.querySelectorAll('#tabs button').forEach(function (b) {
+  b.addEventListener('click', function () { switchTab(b.dataset.tab); });
 });
 
 /* ---------- 試合情報 ---------- */
@@ -956,6 +980,8 @@ function renderRecord() {
   }).join('');
   renderRecordDock();
   applyVoiceTarget();
+  /* 再描画でDOMが作り直されるため、初回案内の強調を付け直す */
+  if (guideStep > 0) applyGuideHighlight(false);
 }
 
 /* ---------- 得点・ファウルの追加（ボタン操作と音声入力で共用） ---------- */
@@ -1009,6 +1035,7 @@ function handleRecordAction(e) {
       ? null : { team: t, idx: si };
     if (selectedPlayer) setVoiceTeam(t);
     renderRecord();
+    if (selectedPlayer) guideNotify('select');
   } else if (act === 'deselect') {
     selectedPlayer = null;
     renderRecord();
@@ -1018,7 +1045,7 @@ function handleRecordAction(e) {
     cancelLastRecord();
   } else if (act === 'score') {
     setVoiceTeam(t);
-    addScore(t, Number(b.dataset.idx), Number(b.dataset.pts));
+    if (addScore(t, Number(b.dataset.idx), Number(b.dataset.pts))) guideNotify('score');
   } else if (act === 'play') {
     setVoiceTeam(t);
     togglePlayerIn(t, Number(b.dataset.idx));
@@ -1065,6 +1092,7 @@ function openFoulModal() {
   }).join('');
   setModalTeam('foulModal', foulTarget.team);
   document.getElementById('foulModal').classList.remove('hidden');
+  if (guideStep > 0) applyGuideHighlight(false);
 }
 document.getElementById('foulTypeBtns').addEventListener('click', function (e) {
   var b = e.target.closest('button[data-type]');
@@ -1072,11 +1100,13 @@ document.getElementById('foulTypeBtns').addEventListener('click', function (e) {
   var target = foulTarget;
   foulTarget = null;
   document.getElementById('foulModal').classList.add('hidden');
-  addFoul(target.team, target.who, b.dataset.type);
+  if (addFoul(target.team, target.who, b.dataset.type) &&
+      typeof target.who === 'number') guideNotify('foul');
 });
 document.getElementById('foulCancel').addEventListener('click', function () {
   foulTarget = null;
   document.getElementById('foulModal').classList.add('hidden');
+  if (guideStep > 0) applyGuideHighlight(false);
 });
 
 /* ---------- タイムアウト ----------
@@ -1114,6 +1144,7 @@ function openToModal(team) {
   document.getElementById('toMinutes').innerHTML = html;
   setModalTeam('toModal', team);
   document.getElementById('toModal').classList.remove('hidden');
+  if (guideStep > 0) applyGuideHighlight(false);
 }
 function closeToModal() {
   toTarget = null;
@@ -1124,9 +1155,12 @@ document.getElementById('toMinutes').addEventListener('click', function (e) {
   if (!b || !toTarget) return;
   var team = toTarget;
   closeToModal();
-  addTimeout(team, Number(b.dataset.min));
+  if (addTimeout(team, Number(b.dataset.min))) guideNotify('timeout');
 });
-document.getElementById('toCancel').addEventListener('click', closeToModal);
+document.getElementById('toCancel').addEventListener('click', function () {
+  closeToModal();
+  if (guideStep > 0) applyGuideHighlight(false);
+});
 
 /* ---------- 記録の修正 ----------
    得点・ファウル・タイムアウトを入力順（seq）に1つの一覧で表示し、
@@ -2361,31 +2395,53 @@ function practicePlayers(t) {
   }
   return players;
 }
+/* サンプル試合（練習モードの見本）。チーム・選手・審判・会場はすべて架空。
+   試合情報にも審判・TOと会場の見本を入れて、シートの見え方まで分かるようにする */
 function practiceSeed() {
   var s = {
-    game: { tournament: '練習カップ', date: '', time: '', venue: 'みどり小学校', gameNo: '', endTime: '', crewChief: '', umpire: '', umpire2: '', scorer: '', timer: '', aScorer: '', shotClock: '', finished: false, qLen: 10 },
+    game: { tournament: 'サンプルカップ', date: '', time: '10:00', venue: 'さくら体育館', gameNo: '1', endTime: '', crewChief: '佐藤 一郎', umpire: '鈴木 二郎', umpire2: '高橋 三郎', scorer: '田中 花子', timer: '伊藤 次郎', aScorer: '渡辺 美咲', shotClock: '中村 健太', finished: false, qLen: 10 },
     teams: {
-      A: { name: 'さくらバスケ', color: '白', coach: { name: '佐々木 健', license: '047' }, acoach: { name: '中村 翔', license: '059' }, players: practicePlayers('A') },
-      B: { name: 'ひまわりバスケ', color: '青', coach: { name: '高田 修', license: '078' }, acoach: { name: '青木 翔', license: '082' }, players: practicePlayers('B') }
+      A: { name: 'さくら', color: '白', coach: { name: '佐々木 健', license: '047' }, acoach: { name: '中村 翔', license: '059' }, players: practicePlayers('A') },
+      B: { name: 'ひまわり', color: '青', coach: { name: '高田 修', license: '078' }, acoach: { name: '青木 翔', license: '082' }, players: practicePlayers('B') }
     },
     quarter: '1', events: [], fouls: [], participation: { A: {}, B: {} },
-    timeouts: { A: {}, B: {} }, toSeq: { A: {}, B: {} }, seqNext: 1, history: []
+    timeouts: { A: {}, B: {} }, toSeq: { A: {}, B: {} }, seqNext: 1,
+    sample: true, history: []
   };
   var d = new Date();
   function p2(n) { return (n < 10 ? '0' : '') + n; }
   s.game.date = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
   return s;
 }
-/* 保存済みの練習データが旧見本（各チーム10人）のままかどうか */
+/* 記録（得点・ファウル・タイムアウト）が1件でも入っているか */
+function stateHasRecords(st) {
+  if (!st) return false;
+  if ((st.events || []).length || (st.fouls || []).length) return true;
+  return TEAMS.some(function (t) {
+    return Object.keys((st.timeouts || {})[t] || {}).some(function (q) {
+      return ((st.timeouts[t][q] || []).length > 0);
+    });
+  });
+}
+/* 保存済みの練習データが、記録の入っていない旧見本のままかどうか。
+   旧見本は各チーム10人、または審判・TOの見本が入っていないもの。
+   選手名が見本と違う（自分で直した）データは入れ替えない */
 function isOldPracticeSeed(st) {
-  if (!st || !st.teams) return false;
-  return TEAMS.every(function (t) {
+  if (!st || !st.teams || stateHasRecords(st)) return false;
+  var seedLike = TEAMS.every(function (t) {
     var ps = (st.teams[t] && st.teams[t].players) || [];
-    for (var i = 0; i < 10; i++) {
+    for (var i = 0; i < 5; i++) {
       if (!ps[i] || ps[i].name !== PRACTICE_POOL[t][i][1]) return false;
     }
+    return true;
+  });
+  if (!seedLike) return false;
+  var oldRoster = TEAMS.every(function (t) {
+    var ps = st.teams[t].players || [];
     return !(ps[10] && ps[10].name);
   });
+  var noOfficials = !(st.game && st.game.crewChief);
+  return oldRoster || noOfficials || !st.sample;
 }
 function refreshAll() {
   bindInfo(); renderRoster(); renderRecord(); renderSheet(); renderFix(); refreshArchiveViews(); updatePracticeUI();
@@ -2393,7 +2449,9 @@ function refreshAll() {
 function updatePracticeUI() {
   var p = isPractice();
   var banner = document.getElementById('practiceBanner');
-  if (banner) banner.style.display = p ? 'flex' : 'none';
+  /* 初回案内中は案内バナー（サンプル試合チップ）が知らせを兼ねるので、
+     緑の練習モード帯は出さない（帯の二重表示を避ける） */
+  if (banner) banner.style.display = (p && guideStep === 0) ? 'flex' : 'none';
   var sec = document.getElementById('practiceSection');
   if (sec) sec.style.display = p ? 'none' : '';
 }
@@ -2411,9 +2469,9 @@ function enterPractice() {
   /* 練習データが空（選手が一人もいない）ときは、見本の選手で入れ直す。
      「新しい試合」で空の状態が保存されてしまっても、入り直せば復活する */
   if (!st || (!stateHasPlayers(st) && !(st.events || []).length)) st = practiceSeed();
-  /* 旧見本（各チーム10人）のまま一度も記録されていない練習データは、
-     新しい見本（15〜17人）に入れ替える。記録が入っているものは触らない */
-  if (st && !(st.events || []).length && !(st.fouls || []).length && isOldPracticeSeed(st)) st = practiceSeed();
+  /* 旧見本のまま一度も記録されていない練習データは、新しい見本に
+     入れ替える。記録が入っているものは触らない */
+  if (st && isOldPracticeSeed(st)) st = practiceSeed();
   S = st;
   save(); refreshAll();
   /* 練習モードの知らせは緑の帯（practiceBanner）で常時分かるので、
@@ -2421,13 +2479,164 @@ function enterPractice() {
   voiceStatus('');
 }
 function exitPractice() {
+  /* 案内の途中で本番に戻ったら、案内は終了したものとして扱う */
+  if (guideStep > 0) finishGuide(false);
   try { localStorage.removeItem(MODE_KEY); } catch (e) {}
+  selectedPlayer = null;
   S = loadFrom(STORE_KEY) || defaultState();
   refreshAll();
   voiceStatus('');
 }
 document.getElementById('btnPractice').addEventListener('click', enterPractice);
 document.getElementById('btnExitPractice').addEventListener('click', exitPractice);
+
+/* ---------- 初回案内（サンプル試合の5ステップ） ----------
+   練習モードのサンプル試合（さくら対ひまわり）を土台に、記録の
+   基本操作を1つずつ案内する。初回起動時だけ自動で始め、完了・
+   「閉じる」のあとは自動表示しない。設定タブから再表示できる。
+   操作対象はオレンジ枠で強調し、その操作をしたら次へ進む */
+var GUIDE_TITLES = [
+  '選手をタップしてみましょう',
+  '点数を選んでみましょう',
+  'パーソナルファウルを付けてみましょう',
+  'タイムアウトを記録してみましょう',
+  'シートを見てみましょう'
+];
+function guideBannerEl() { return document.getElementById('guideBanner'); }
+/* 案内バナーの表示（チップ＋進捗 n/5＋閉じる＋進捗バー5本） */
+function renderGuideBanner() {
+  var bar = guideBannerEl();
+  if (!bar) return;
+  if (guideStep < 1 || guideStep > 5) { bar.style.display = 'none'; return; }
+  bar.style.display = '';
+  document.getElementById('guideProgress').textContent = guideStep + ' / 5';
+  document.getElementById('guideTitle').textContent = GUIDE_TITLES[guideStep - 1];
+  var bars = document.querySelectorAll('#guideBars span');
+  bars.forEach(function (el, i) { el.classList.toggle('on', i < guideStep); });
+}
+/* いまのステップで強調する操作対象。モーダルが開いているときは
+   モーダルの中のボタン（ファウルは「P」、タイムアウトは「3分」） */
+function guideTarget() {
+  var sel = null;
+  if (guideStep === 1) {
+    sel = '[data-act="select"][data-team="A"][data-idx="0"]';
+  } else if (guideStep === 2) {
+    sel = selectedPlayer ? '#recordDock [data-act="score"][data-pts="2"]'
+      : '[data-act="select"][data-team="A"][data-idx="0"]';
+  } else if (guideStep === 3) {
+    sel = !document.getElementById('foulModal').classList.contains('hidden')
+      ? '#foulTypeBtns button[data-type="P"]'
+      : (selectedPlayer ? '#recordDock [data-act="foul"]'
+        : '[data-act="select"][data-team="A"][data-idx="0"]');
+  } else if (guideStep === 4) {
+    sel = !document.getElementById('toModal').classList.contains('hidden')
+      ? '#toMinutes button[data-min="3"]'
+      : '[data-act="to"][data-team="A"]';
+  } else if (guideStep === 5) {
+    sel = '#tabs button[data-tab="sheet"]';
+  }
+  return sel ? document.querySelector(sel) : null;
+}
+/* 操作対象にオレンジ枠を付ける。scroll=true のときは、案内バナーの
+   下に収まる位置までスクロールして見えるようにする */
+function applyGuideHighlight(scroll) {
+  document.querySelectorAll('.guide-highlight').forEach(function (el) {
+    el.classList.remove('guide-highlight');
+  });
+  if (guideStep < 1) return;
+  var el = guideTarget();
+  if (!el) return;
+  el.classList.add('guide-highlight');
+  if (!scroll) return;
+  var modalOpen = !document.getElementById('foulModal').classList.contains('hidden') ||
+    !document.getElementById('toModal').classList.contains('hidden');
+  if (modalOpen) return;
+  var bar = guideBannerEl();
+  var topLimit = (bar ? bar.offsetHeight : 0) + 24;
+  /* 記録ドックが画面下に張り付いている分、その下に隠れない位置まで寄せる */
+  var dock = document.getElementById('recordDock');
+  var dockH = (dock && !dock.contains(el) && dock.offsetHeight) ? dock.offsetHeight + 16 : 8;
+  var rect = el.getBoundingClientRect();
+  if (rect.top < topLimit || rect.bottom > window.innerHeight - dockH) {
+    window.scrollBy(0, rect.top - topLimit);
+  }
+}
+function setGuideStep(step, scroll) {
+  guideStep = step;
+  writeText(GUIDE_STEP_KEY, String(step));
+  renderGuideBanner();
+  updatePracticeUI();
+  /* ステップ5はタブが見える先頭へ戻してから強調する */
+  if (step === 5) window.scrollTo(0, 0);
+  applyGuideHighlight(scroll !== false);
+}
+/* 案内を始める。サンプル試合は毎回まっさらな見本から始める
+   （記録の入った練習データは、練習用の過去の試合に残してから替える） */
+function startGuide() {
+  var prev = loadFrom(PRACTICE_KEY);
+  if (prev && stateHasRecords(prev)) {
+    var arc = readJson(PRACTICE_ARCHIVE_KEY, []);
+    if (!Array.isArray(arc)) arc = [];
+    arc.unshift({ savedAt: new Date().toISOString(), state: deepCopy(prev) });
+    writeJson(PRACTICE_ARCHIVE_KEY, arc.slice(0, 200));
+  }
+  writeText(MODE_KEY, 'practice');
+  S = practiceSeed();
+  selectedPlayer = null;
+  save();
+  refreshAll();
+  switchTab('record');
+  setGuideStep(1, true);
+  voiceStatus('');
+}
+/* 設定タブからの再表示。記録の入った練習データがあるときは確認する */
+function replayGuide() {
+  var prev = loadFrom(PRACTICE_KEY);
+  if (prev && stateHasRecords(prev) &&
+      !confirm('初回案内をもう一度表示しますか？\nサンプル試合は最初からになります（今の練習の記録は、練習モードの過去の試合に残ります）。')) return;
+  startGuide();
+}
+/* 案内を終える（完了・「閉じる」・本番へ戻る、のいずれでも）。
+   完了フラグを立てて、自動表示は二度としない */
+function finishGuide(completed) {
+  guideStep = 0;
+  writeText(GUIDE_DONE_KEY, '1');
+  try { localStorage.removeItem(GUIDE_STEP_KEY); } catch (e) {}
+  renderGuideBanner();
+  updatePracticeUI();
+  applyGuideHighlight(false);
+  if (completed) {
+    showVoiceToast('案内は終わりです。サンプル試合で自由に練習できます');
+  }
+}
+/* 案内中の操作を受けて、次のステップへ進める */
+function guideNotify(kind) {
+  if (guideStep === 1 && kind === 'select') setGuideStep(2, true);
+  else if (guideStep === 2 && kind === 'score') setGuideStep(3, true);
+  else if (guideStep === 3 && kind === 'foul') setGuideStep(4, true);
+  else if (guideStep === 4 && kind === 'timeout') setGuideStep(5, true);
+}
+/* サンプル試合（練習モードのデータ）を削除する。本番のデータには触らない */
+function deleteSampleGame() {
+  if (!confirm('サンプル試合（練習モードのデータ）を削除しますか？\n本番の試合データはそのまま残ります。')) return;
+  if (guideStep > 0) finishGuide(false);
+  try {
+    localStorage.removeItem(PRACTICE_KEY);
+    localStorage.removeItem(PRACTICE_ARCHIVE_KEY);
+  } catch (e) {}
+  if (isPractice()) {
+    try { localStorage.removeItem(MODE_KEY); } catch (e) {}
+    selectedPlayer = null;
+    S = loadFrom(STORE_KEY) || defaultState();
+  }
+  refreshAll();
+  alert('サンプル試合を削除しました。');
+}
+document.getElementById('guideClose').addEventListener('click', function () {
+  finishGuide(false);
+});
+document.getElementById('btnGuideReplay').addEventListener('click', replayGuide);
+document.getElementById('btnDeleteSample').addEventListener('click', deleteSampleGame);
 
 /* ---------- 過去の試合（アーカイブ）／試合一覧 ----------
    「新しい試合」を始めるとき、入力済みの試合を自動でここに残す。
@@ -2473,6 +2682,7 @@ function archiveSummary(item) {
   return {
     date: date,
     month: month,
+    sample: !!st.sample,
     tournament: game.tournament || '（大会名なし）',
     venue: game.venue || '',
     vs: nameA + ' ' + scoreOfState(st, 'A') + ' - ' + scoreOfState(st, 'B') + ' ' + nameB,
@@ -2498,7 +2708,9 @@ function renderArchive() {
   root.innerHTML = (a.length > shown.length
     ? '<p class="hint">最新' + shown.length + '件を表示しています（全' + a.length + '件保存）。古い試合は設定タブの「試合一覧」で検索できます。</p>'
     : '') + shown.map(function (r) {
-    return '<div class="archive-item"><div class="archive-main">' + esc(r.s.date + ' ' + r.s.tournament) + '<br>' + esc(r.s.vs) + '</div>' +
+    return '<div class="archive-item"><div class="archive-main">' +
+      (r.s.sample ? '<span class="sample-chip">サンプル試合</span> ' : '') +
+      esc(r.s.date + ' ' + r.s.tournament) + '<br>' + esc(r.s.vs) + '</div>' +
       archiveButtons(r.i) + '</div>';
   }).join('');
 }
@@ -2544,7 +2756,9 @@ function renderGameList() {
   root.innerHTML = shown.map(function (r) {
     var s = r.s;
     return '<div class="game-row">' +
-      '<div class="game-row-main"><span class="game-row-date">' + esc(s.date || '日付なし') + '</span>' +
+      '<div class="game-row-main">' +
+      (s.sample ? '<span class="sample-chip">サンプル試合</span>' : '') +
+      '<span class="game-row-date">' + esc(s.date || '日付なし') + '</span>' +
       '<span class="game-row-title">' + esc(s.tournament) + '</span>' +
       '<span class="game-row-vs">' + esc(s.vs) + '</span>' +
       (s.venue ? '<span class="game-row-venue">' + esc(s.venue) + '</span>' : '') + '</div>' +
@@ -2601,6 +2815,7 @@ document.getElementById('gameListMonth').addEventListener('change', renderGameLi
 
 document.getElementById('btnNewGame').addEventListener('click', function () {
   if (!confirm('新しい試合を始めますか？\n入力済みの試合は「過去の試合」に自動で保存されます。')) return;
+  if (guideStep > 0) finishGuide(false);
   archiveCurrent();
   /* 練習モードの「新しい試合」は、空ではなく見本の試合（選手入り）から始める */
   S = isPractice() ? practiceSeed() : defaultState();
@@ -2612,7 +2827,8 @@ document.getElementById('btnNewGame').addEventListener('click', function () {
    進行中の試合・過去の試合・れんしゅうモードのデータを、localStorage の
    キーごと1つの JSON ファイルに書き出す。復元は AndroidBackup ブリッジ
    （ファイル選択）または file 入力から受け取り、検証してから書き戻す。 */
-var BACKUP_KEYS = [STORE_KEY, PRACTICE_KEY, ARCHIVE_KEY, PRACTICE_ARCHIVE_KEY, MODE_KEY];
+var BACKUP_KEYS = [STORE_KEY, PRACTICE_KEY, ARCHIVE_KEY, PRACTICE_ARCHIVE_KEY, MODE_KEY,
+  GUIDE_DONE_KEY];
 function backupStamp() {
   var d = new Date();
   function p(n) { return (n < 10 ? '0' : '') + n; }
@@ -4345,6 +4561,21 @@ window.onOcrError = function (code, detail) {
 ensureSeq();
 refreshAll();
 setVoiceTeam('A');
+/* 初回案内：保存データが無い初回起動だけ自動で始める。
+   案内の途中で閉じた場合は、残っているステップから続きを出す。
+   既にデータがある人（アップデート等）には自動表示しない */
+(function initGuide() {
+  if (GUIDE_FIRST_LAUNCH) { startGuide(); return; }
+  var step = parseInt(readText(GUIDE_STEP_KEY) || '0', 10);
+  if (step >= 1 && step <= 5 && isPractice() && S.sample) {
+    if (step === 2 || step === 3) selectedPlayer = { team: 'A', idx: 0 };
+    refreshAll();
+    switchTab('record');
+    setGuideStep(step, true);
+    return;
+  }
+  if (HAS_SAVED_DATA && !readText(GUIDE_DONE_KEY)) writeText(GUIDE_DONE_KEY, '1');
+})();
 
 /* ============================================================
    更新のお知らせ：公開中のバージョン情報ファイルを取得し、
