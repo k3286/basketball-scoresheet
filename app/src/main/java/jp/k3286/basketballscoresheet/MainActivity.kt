@@ -2,6 +2,7 @@ package jp.k3286.basketballscoresheet
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -16,7 +17,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.media.ExifInterface
-import java.io.ByteArrayOutputStream
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -33,7 +33,6 @@ import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.view.View
 import android.view.WindowManager
-import android.app.AlertDialog
 import android.webkit.JavascriptInterface
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -41,11 +40,14 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,25 +78,25 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         webView = findViewById(R.id.webView)
-        // targetSdk 35 以降はエッジツーエッジが強制され、WebView がステータスバーや
-        // ナビゲーションバーの下まで描画されてしまう。API 36 ではエッジツーエッジの
-        // オプトアウト属性（windowOptOutEdgeToEdgeEnforcement）が使えないため、
-        // システムバーのインセットをルートビュー（FrameLayout）のパディングとして
-        // 適用し、UI がバーの下に潜らないようにする。エッジツーエッジでない環境では
-        // DecorView がインセットを消費するためパディングは 0 になり、従来どおり動く。
+        // targetSdk 35 以降はエッジツーエッジが強制され、adjustResize も
+        // 効かないため、システムバーとキーボード（IME）のインセットを
+        // ルートビューのパディングとして適用する。キーボード分を含めないと
+        // WebView がキーボードの裏まで広がり、横向き入力時に入力欄が
+        // キーボードに隠れてしまう（v1.65で修正、かんたん動画コーチv42と同じ方式）。
         val rootView = webView.parent as? View
         if (rootView != null) {
-            rootView.setOnApplyWindowInsetsListener { v, insets ->
-                @Suppress("DEPRECATION")
+            ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+                val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
                 v.setPadding(
-                    insets.systemWindowInsetLeft,
-                    insets.systemWindowInsetTop,
-                    insets.systemWindowInsetRight,
-                    insets.systemWindowInsetBottom
+                    bars.left,
+                    bars.top,
+                    bars.right,
+                    maxOf(bars.bottom, ime.bottom)
                 )
                 insets
             }
-            rootView.requestApplyInsets()
+            ViewCompat.requestApplyInsets(rootView)
         }
         webView.webViewClient = WebViewClient()
         // JavaScript の confirm()/alert() を Android のダイアログで表示する。
