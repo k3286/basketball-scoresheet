@@ -11,8 +11,8 @@ android {
         applicationId = "jp.k3286.basketballscoresheet"
         minSdk = 26
         targetSdk = 36
-        versionCode = 68
-        versionName = "1.67"
+        versionCode = 70
+        versionName = "1.68"
     }
 
     buildTypes {
@@ -37,4 +37,8 @@ dependencies {
     // メンバー表のOCR取り込み：ML Kit 日本語テキスト認識（モデル同梱版）
     // 認識は端末内で完結し、画像やテキストを外部へ送信しない。
     implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    // 下部のバナー広告（Google AdMob）。試合情報・設定タブのみ表示
+    implementation("com.google.android.gms:play-services-ads:25.5.0")
+    // 広告を消す買い切り（Google Play Billing）
+    implementation("com.android.billingclient:billing:8.3.0")
 }

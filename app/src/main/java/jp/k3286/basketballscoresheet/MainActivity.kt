@@ -31,6 +31,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Base64
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -38,10 +39,25 @@ import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.android.billingclient.api.AcknowledgePurchaseParams
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingClientStateListener
+import com.android.billingclient.api.BillingFlowParams
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.PendingPurchasesParams
+import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.MobileAds
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -72,6 +88,7 @@ class MainActivity : Activity() {
     private var ocrBridge: OcrBridge? = null
     private var backupBridge: BackupBridge? = null
     private var bgBridge: BgBridge? = null
+    private var adView: AdView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -159,6 +176,10 @@ class MainActivity : Activity() {
         // JavaScript から Play ストアの自アプリページを開くためのブリッジ（更新のお知らせ用）
         webView.addJavascriptInterface(UpdateBridge(this), "AndroidUpdate")
 
+        webView.addJavascriptInterface(AdBridge(this), "AndroidAd")
+        webView.addJavascriptInterface(BillingBridge(this), "AndroidBilling")
+        setupBannerAd()
+        setupBilling()
         webView.loadUrl("file:///android_asset/scoresheet/index.html")
     }
 
@@ -209,9 +230,266 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * 画面下部に出す AdMob バナーを用意する。
+     * 広告の初期化や読み込みに失敗しても、アプリ本体はそのまま使える。
+     */
+    private fun setupBannerAd() {
+        try {
+            MobileAds.initialize(this) { }
+            val container = findViewById<FrameLayout>(R.id.adContainer)
+            val banner = AdView(this)
+            banner.adUnitId = BANNER_UNIT_ID
+            val widthDp = (resources.displayMetrics.widthPixels /
+                resources.displayMetrics.density).toInt()
+            banner.setAdSize(
+                AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this, widthDp)
+            )
+            container.addView(
+                banner,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER
+                )
+            )
+            adView = banner
+            banner.loadAd(AdRequest.Builder().build())
+        } catch (e: Exception) {
+            // 広告が出なくても本体は止めない
+            adView = null
+        }
+    }
+
+    /** バナー枠ごと表示・非表示を切り替える（JS の AdBridge から呼ばれる） */
+    fun setBannerVisible(visible: Boolean) {
+        val show = visible && !adsRemoved
+        runOnUiThread {
+            val container = findViewById<FrameLayout>(R.id.adContainer)
+            container.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) adView?.resume() else adView?.pause()
+        }
+    }
+
+    override fun onPause() {
+        adView?.pause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        adView?.resume()
+    }
+
     override fun onDestroy() {
         voiceBridge?.release()
+        adView?.destroy()
+        adView = null
+        billingClient?.endConnection()
+        billingClient = null
         super.onDestroy()
+    }
+
+    companion object {
+        // AdMob バナー広告ユニットID
+        private const val BANNER_UNIT_ID = "ca-app-pub-9693378212132122/3495115074"
+        // 広告を消す買い切り商品ID（Play Console に同IDで登録する）
+        private const val REMOVE_ADS_PRODUCT_ID = "remove_ads"
+        private const val PREFS_NAME = "scoresheet_prefs"
+        private const val PREF_ADS_REMOVED = "ads_removed"
+    }
+
+
+    /* ---------- 広告を消す買い切り（Google Play Billing） ----------
+       商品IDは REMOVE_ADS_PRODUCT_ID。Play Console に同IDの買い切り商品を
+       登録するまでは購入画面は開かず、案内メッセージだけ出す（落ちない）。
+       購入状態は起動時に queryPurchases で確認し、結果を JS へ通知する。
+       前回購入済みだった場合は SharedPreferences のキャッシュで
+       起動直後から広告を出さない。 */
+    private var billingClient: BillingClient? = null
+    private var adsRemoved: Boolean = false
+    private var removeAdsProduct: ProductDetails? = null
+
+    private fun setupBilling() {
+        adsRemoved = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_ADS_REMOVED, false)
+        if (adsRemoved) setBannerVisible(false)
+        try {
+            val client = BillingClient.newBuilder(this)
+                .setListener { result, purchases ->
+                    if (result.responseCode ==
+                        BillingClient.BillingResponseCode.OK &&
+                        purchases != null
+                    ) {
+                        purchases.forEach { handlePurchase(it) }
+                    } else if (result.responseCode !=
+                        BillingClient.BillingResponseCode.USER_CANCELED
+                    ) {
+                        notifyBillingMessage("購入手続きが完了しませんでした。時間をおいてお試しください。")
+                    }
+                }
+                .enablePendingPurchases(
+                    PendingPurchasesParams.newBuilder()
+                        .enableOneTimeProducts().build()
+                )
+                .build()
+            billingClient = client
+            connectBilling { queryRemoveAdsState() }
+        } catch (e: Exception) {
+            // 課金が使えなくても本体は止めない
+            billingClient = null
+        }
+    }
+
+    private fun connectBilling(onReady: () -> Unit) {
+        val client = billingClient ?: return
+        if (client.isReady) { onReady(); return }
+        client.startConnection(object :
+            BillingClientStateListener {
+            override fun onBillingSetupFinished(
+                result: BillingResult
+            ) {
+                if (result.responseCode ==
+                    BillingClient.BillingResponseCode.OK
+                ) onReady()
+            }
+            override fun onBillingServiceDisconnected() { /* 次回操作時に再接続 */ }
+        })
+    }
+
+    /** 購入状態と商品価格を確認して JS へ通知する（起動時・復元時） */
+    private fun queryRemoveAdsState() {
+        val client = billingClient ?: return
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.INAPP)
+            .build()
+        client.queryPurchasesAsync(params) { result, purchases ->
+            if (result.responseCode ==
+                BillingClient.BillingResponseCode.OK
+            ) {
+                val owned = purchases.any {
+                    it.products.contains(REMOVE_ADS_PRODUCT_ID) &&
+                        it.purchaseState ==
+                        Purchase.PurchaseState.PURCHASED
+                }
+                purchases.forEach { handlePurchase(it) }
+                if (!owned) setAdsRemoved(false)
+            }
+        }
+        val productParams = QueryProductDetailsParams.newBuilder()
+            .setProductList(listOf(
+                QueryProductDetailsParams.Product.newBuilder()
+                    .setProductId(REMOVE_ADS_PRODUCT_ID)
+                    .setProductType(BillingClient.ProductType.INAPP)
+                    .build()
+            )).build()
+        client.queryProductDetailsAsync(productParams) { result, details ->
+            if (result.responseCode ==
+                BillingClient.BillingResponseCode.OK
+            ) {
+                removeAdsProduct = details.productDetailsList.firstOrNull()
+                val price = removeAdsProduct?.oneTimePurchaseOfferDetailsList?.firstOrNull()?.formattedPrice
+                if (price != null) {
+                    runOnUiThread {
+                        webView.evaluateJavascript(
+                            "window.__onRemoveAdsPrice && window.__onRemoveAdsPrice(" +
+                                JSONObject.quote(price) + ")", null
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handlePurchase(purchase: Purchase) {
+        if (!purchase.products.contains(REMOVE_ADS_PRODUCT_ID)) return
+        if (purchase.purchaseState !=
+            Purchase.PurchaseState.PURCHASED
+        ) return
+        setAdsRemoved(true)
+        if (!purchase.isAcknowledged) {
+            val ackParams = AcknowledgePurchaseParams
+                .newBuilder().setPurchaseToken(purchase.purchaseToken).build()
+            billingClient?.acknowledgePurchase(ackParams) { }
+        }
+    }
+
+    private fun setAdsRemoved(removed: Boolean) {
+        adsRemoved = removed
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(PREF_ADS_REMOVED, removed).apply()
+        runOnUiThread {
+            if (removed) setBannerVisible(false)
+            webView.evaluateJavascript(
+                "window.__onAdsRemoved && window.__onAdsRemoved(" + removed + ")", null
+            )
+        }
+    }
+
+    private fun notifyBillingMessage(msg: String) {
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "window.__onBillingMessage && window.__onBillingMessage(" +
+                    JSONObject.quote(msg) + ")", null
+            )
+        }
+    }
+
+    /** 「広告を消す」ボタンから呼ばれる。商品未登録・接続不可でも落ちない */
+    fun buyRemoveAds() {
+        if (adsRemoved) { setAdsRemoved(true); return }
+        connectBilling {
+            val client = billingClient
+            val product = removeAdsProduct
+            if (client == null || product == null) {
+                // 商品が未登録、または価格取得がまだの場合
+                queryRemoveAdsState()
+                notifyBillingMessage("現在購入できません。時間をおいてお試しください。")
+                return@connectBilling
+            }
+            val flowParams = BillingFlowParams.newBuilder()
+                .setProductDetailsParamsList(listOf(
+                    BillingFlowParams.ProductDetailsParams
+                        .newBuilder().setProductDetails(product).build()
+                )).build()
+            runOnUiThread { client.launchBillingFlow(this, flowParams) }
+        }
+    }
+
+    /** 「購入を復元」ボタンから呼ばれる */
+    fun restorePurchases() {
+        connectBilling {
+            queryRemoveAdsState()
+            notifyBillingMessage("購入状態を確認しました。")
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidBilling.buyRemoveAds() /
+     * restorePurchases() から呼ばれるブリッジ。
+     */
+    class BillingBridge(private val context: Context) {
+        @JavascriptInterface
+        fun buyRemoveAds() {
+            (context as? MainActivity)?.buyRemoveAds()
+        }
+        @JavascriptInterface
+        fun restorePurchases() {
+            (context as? MainActivity)?.restorePurchases()
+        }
+    }
+
+    /**
+     * JavaScript 側の window.AndroidAd.setBannerVisible(true/false) から呼ばれ、
+     * バナー広告枠の表示・非表示を切り替えるブリッジ。
+     * 試合情報タブと設定タブ（試合一覧画面含む）のときだけ true が来る。
+     * 記録・修正・スコアシート・選手登録タブでは隠す。
+     */
+    class AdBridge(private val context: Context) {
+        @JavascriptInterface
+        fun setBannerVisible(visible: Boolean) {
+            (context as? MainActivity)?.setBannerVisible(visible)
+        }
     }
 
     /**
