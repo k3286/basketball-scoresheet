@@ -187,6 +187,8 @@ function esc(s) {
 function trimStr(v) {
   return String(v == null ? '' : v).replace(/^\s+|\s+$/g, '');
 }
+/* 保存形式 yyyy-mm-dd の日付を表示用 yyyy/mm/dd にする（空なら空） */
+function fmtDateSlash(d) { return d ? String(d).replace(/-/g, '/') : ''; }
 /* 登録済み選手数 = 名前か背番号のある最後の行 + 1（データ上は枠が多めにある） */
 function lastRegisteredCount(players) {
   var n = 0;
@@ -270,10 +272,10 @@ function bindInfo() {
   var gDateEl = document.getElementById('gDate');
   var gDateText = document.getElementById('gDateText');
   if (gDateEl && gDateText) {
-    gDateText.value = S.game.date ? S.game.date.replace(/-/g, '/') : '';
+    gDateText.value = fmtDateSlash(S.game.date);
     gDateEl.onchange = function () {
       S.game.date = gDateEl.value; save();
-      gDateText.value = gDateEl.value ? gDateEl.value.replace(/-/g, '/') : '';
+      gDateText.value = fmtDateSlash(gDateEl.value);
     };
     gDateText.onclick = function () {
       try { gDateEl.showPicker(); } catch (e) { gDateEl.focus(); gDateEl.click(); }
@@ -583,7 +585,7 @@ function openRosterLoad(t) {
       if (!tm || !(tm.name || tm.players.some(function (p) { return p.name || p.no; }))) return;
       var sub = '過去の試合';
       if (g.state.game) {
-        if (g.state.game.date) sub += '・' + g.state.game.date;
+        if (g.state.game.date) sub += '・' + fmtDateSlash(g.state.game.date);
         if (g.state.game.tournament) sub += '・' + g.state.game.tournament;
       }
       html += '<button type="button" class="pick-item" data-arc="' + gi + '" data-side="' + side + '">' +
@@ -2843,7 +2845,7 @@ function renderArchive() {
     : '') + shown.map(function (r) {
     return '<div class="archive-item"><div class="archive-main">' +
       (r.s.sample ? '<span class="sample-chip">サンプル試合</span> ' : '') +
-      esc(r.s.date + ' ' + r.s.tournament) + '<br>' + esc(r.s.vs) + '</div>' +
+      esc(fmtDateSlash(r.s.date) + ' ' + r.s.tournament) + '<br>' + esc(r.s.vs) + '</div>' +
       archiveButtons(r.i) + '</div>';
   }).join('');
 }
@@ -2891,7 +2893,7 @@ function renderGameList() {
     return '<div class="game-row">' +
       '<div class="game-row-main">' +
       (s.sample ? '<span class="sample-chip">サンプル試合</span>' : '') +
-      '<span class="game-row-date">' + esc(s.date || '日付なし') + '</span>' +
+      '<span class="game-row-date">' + esc(fmtDateSlash(s.date) || '日付なし') + '</span>' +
       '<span class="game-row-title">' + esc(s.tournament) + '</span>' +
       '<span class="game-row-vs">' + esc(s.vs) + '</span>' +
       (s.venue ? '<span class="game-row-venue">' + esc(s.venue) + '</span>' : '') + '</div>' +
