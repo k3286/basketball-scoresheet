@@ -1995,8 +1995,8 @@ function drawSheetCanvas() {
       var nReg = lastRegisteredCount(team.players);
       var pfoulsC = foulsByWho(tt);
       /* 2. 選手ファウル欄：記録済みファウルの次のセルから右端まで横線。
-         一度も出場しなかった登録選手は、Player in 欄からファウル欄の
-         右端まで横線を引いて、出場していないことを示す */
+         一度も出場しなかった登録選手も Player in 欄は空欄のままで、
+         横線はファウル欄だけに引く（公式記入例：試合不出場は空白） */
       for (var ii = 0; ii < nReg; ii++) {
         var cntF = Math.min((pfoulsC[ii] || []).length, 5);
         var cyF = rowTop0[tt] + ii * ROW_H + ROW_H / 2;
@@ -2004,7 +2004,7 @@ function drawSheetCanvas() {
         var played = !!partI['in'] || !!team.players[ii].starter || cntF > 0 ||
           events.some(function (e) { return e.team === tt && e.idx === ii; });
         if (!played) {
-          drawLine(ctx, 941, cyF, 1547, cyF, COL_BLACK, 5);
+          drawLine(ctx, foulX[0] + 4, cyF, 1547, cyF, COL_BLACK, 5);
         } else if (cntF < 5) {
           drawLine(ctx, foulX[cntF] + 4, cyF, 1547, cyF, COL_BLACK, 5);
         }
