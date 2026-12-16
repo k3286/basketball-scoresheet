@@ -361,9 +361,18 @@ class MainActivity : Activity() {
         })
     }
 
-    /** 購入状態と商品価格を確認して JS へ通知する（起動時・復元時） */
-    private fun queryRemoveAdsState() {
-        val client = billingClient ?: return
+    /**
+     * 購入状態と商品価格を確認して JS へ通知する（起動時・復元時）。
+     * reportRestore=true（「購入を復元」ボタン）のときは、確認が終わってから
+     * 結果（復元できた／購入が見つからない／確認できない理由）を必ず知らせる。
+     */
+    private fun queryRemoveAdsState(reportRestore: Boolean = false) {
+        val client = billingClient
+        if (client == null) {
+            if (reportRestore) notifyBillingMessage(
+                "購入状態を確認できませんでした。アプリを再起動してお試しください。")
+            return
+        }
         val params = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.INAPP)
             .build()
@@ -378,6 +387,18 @@ class MainActivity : Activity() {
                 }
                 purchases.forEach { handlePurchase(it) }
                 if (!owned) setAdsRemoved(false)
+                if (reportRestore) notifyBillingMessage(
+                    if (owned)
+                        "購入を復元しました。広告は表示されません。"
+                    else
+                        "購入が見つかりませんでした。このGoogleアカウントでの購入履歴がありません。"
+                )
+            } else if (reportRestore) {
+                notifyBillingMessage(
+                    "購入状態を確認できませんでした。" +
+                        billingErrorHint(result.responseCode) +
+                        "時間をおいてお試しください。"
+                )
             }
         }
         val productParams = QueryProductDetailsParams.newBuilder()
@@ -403,6 +424,18 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    /** 課金エラーの理由を、利用者に分かる短い言葉にする */
+    private fun billingErrorHint(code: Int): String = when (code) {
+        BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
+        BillingClient.BillingResponseCode.NETWORK_ERROR ->
+            "通信できませんでした。"
+        BillingClient.BillingResponseCode.BILLING_UNAVAILABLE ->
+            "この端末ではGoogle Playの購入を利用できません。"
+        BillingClient.BillingResponseCode.USER_CANCELED ->
+            "キャンセルされました。"
+        else -> ""
     }
 
     private fun handlePurchase(purchase: Purchase) {
@@ -441,7 +474,11 @@ class MainActivity : Activity() {
 
     /** 「広告を消す」ボタンから呼ばれる。商品未登録・接続不可でも落ちない */
     fun buyRemoveAds() {
-        if (adsRemoved) { setAdsRemoved(true); return }
+        if (adsRemoved) {
+            setAdsRemoved(true)
+            notifyBillingMessage("購入済みです。広告は表示されません。")
+            return
+        }
         connectBilling(onFail = {
             notifyBillingMessage("現在購入できません。時間をおいてお試しください。")
         }) {
@@ -467,8 +504,7 @@ class MainActivity : Activity() {
         connectBilling(onFail = {
             notifyBillingMessage("購入状態を確認できませんでした。時間をおいてお試しください。")
         }) {
-            queryRemoveAdsState()
-            notifyBillingMessage("購入状態を確認しました。")
+            queryRemoveAdsState(reportRestore = true)
         }
     }
 

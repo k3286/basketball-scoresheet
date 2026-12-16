@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.70';
-var APP_VERSION_CODE = 72;
+var APP_VERSION = '1.71';
+var APP_VERSION_CODE = 73;
 /* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
 var TEAMS = ['A', 'B'];
 
@@ -3340,7 +3340,11 @@ window.__onAdsRemoved = function (removed) {
 };
 window.__onRemoveAdsPrice = function (price) {
   var st = document.getElementById('removeAdsStatus');
-  if (st && !adsRemoved && price) st.textContent = '価格：' + price + '（買い切り・一度だけ）';
+  /* 復元・購入の結果表示を価格表示で上書きしない */
+  if (st && !adsRemoved && price &&
+      (!st.textContent || st.textContent.indexOf('価格：') === 0)) {
+    st.textContent = '価格：' + price + '（買い切り・一度だけ）';
+  }
 };
 window.__onBillingMessage = function (msg) {
   var st = document.getElementById('removeAdsStatus');
