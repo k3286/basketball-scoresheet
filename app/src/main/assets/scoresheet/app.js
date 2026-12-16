@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.69';
-var APP_VERSION_CODE = 71;
+var APP_VERSION = '1.70';
+var APP_VERSION_CODE = 72;
 /* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
 var TEAMS = ['A', 'B'];
 
@@ -1874,7 +1874,8 @@ function drawSheetCanvas() {
     var isQEnd = lastOfQuarter[tt + '|' + qKey(e.q)] === idx;
     var isFinal = !!game.finished && lastEventIdx[tt] === idx;
     if (isQEnd || isFinal) {
-      ellipseOutline(ctx, numCX, cy, 44, 25, col, isFinal ? 8 : 5);
+      /* 最終得点の○は濃色（黒）。記入例4.9.6/4.9.7でも黒 */
+      ellipseOutline(ctx, numCX, cy, 44, 25, isFinal ? COL_BLACK : col, isFinal ? 8 : 5);
       /* Q終了は太い横線1本。試合終了の二重線は締め処理で引く */
       if (isQEnd && !isFinal) {
         var pairX0 = tt === 'A' ? gx : gx + 205;
@@ -2043,40 +2044,37 @@ function drawSheetCanvas() {
         }
       });
     });
-    /* 7. ランニングスコアの締め（公式の作法）：
+    /* 7. ランニングスコアの締め（JBA TOマニュアル 4.8・記入例4.9.6/4.9.7）：
        最終得点（と得点した選手番号）の下に太い横線を2本引き、
-       残りの未使用数字は、数字の列ごとに斜線を引いて消す。
-       最終得点のあるグループはその直下から、後のグループは
-       全体に斜線を引く（最初の列だけでなく全グループ） */
+       その下の未使用の欄は太い斜線（＼）で消す。
+       斜線は選手番号欄＋数字欄の2セル幅を通し、最終得点の直下の
+       左端からグループ下端の右端まで引く。斜線を引くのは未使用数字が
+       始まるグループだけで、それより後のグループは空欄のまま
+       （記入例：87-85・92-90とも121-160の欄は空欄）。
+       数字の列だけに引くと幅が狭く、ほぼ縦線に見えてしまう */
     TEAMS.forEach(function (tt) {
       var tot = totals[tt];
       var cap = Math.min(tot, 160);
+      /* そのチームの2セル（選手番号欄＋数字欄）の左右端 */
+      function pairX(g) {
+        var gx = runGX(g);
+        return tt === 'A' ? [gx, gx + 205] : [gx + 205, gx + 410];
+      }
       if (cap > 0) {
         var gF = Math.floor((cap - 1) / 40);
         var rF = (cap - 1) % 40;
-        var gxF = runGX(gF);
-        var pairX0 = tt === 'A' ? gxF : gxF + 205;
-        var pairX1 = tt === 'A' ? gxF + 205 : gxF + 410;
+        var pxF = pairX(gF);
         var yLine1 = RUN_TOP + (rF + 1) * RUN_PITCH - 6;
-        drawLine(ctx, pairX0, yLine1, pairX1, yLine1, COL_BLACK, 8);
-        drawLine(ctx, pairX0, yLine1 + 15, pairX1, yLine1 + 15, COL_BLACK, 8);
+        drawLine(ctx, pxF[0], yLine1, pxF[1], yLine1, COL_BLACK, 8);
+        drawLine(ctx, pxF[0], yLine1 + 15, pxF[1], yLine1 + 15, COL_BLACK, 8);
       }
-      for (var g2 = 0; g2 < 4; g2++) {
-        /* そのグループの未使用数字の開始行（0始まり）。無ければ引かない */
-        var firstUnusedRow;
-        if (tot <= 0) firstUnusedRow = 0;
-        else if (g2 < Math.floor((cap - 1) / 40)) continue;
-        else if (g2 === Math.floor((cap - 1) / 40)) {
-          if (cap >= 160) continue;
-          firstUnusedRow = ((cap - 1) % 40) + 1;
-          if (firstUnusedRow >= 40) continue;
-        } else firstUnusedRow = 0;
-        var gx2 = runGX(g2);
-        /* 斜線は数字の列の中を通し、未使用数字すべてにかかるようにする */
-        var numX0 = tt === 'A' ? gx2 + 102.5 : gx2 + 205;
-        var numX1 = tt === 'A' ? gx2 + 205 : gx2 + 307.5;
+      /* 未使用数字が始まるグループだけに斜線を引く（160点到達時は無し） */
+      if (cap < 160) {
+        var g2 = Math.floor(cap / 40);
+        var firstUnusedRow = cap % 40;
+        var px2 = pairX(g2);
         var y0T = RUN_TOP + firstUnusedRow * RUN_PITCH;
-        drawLine(ctx, numX0 + 3, y0T + 3, numX1 - 3, RUN_BOT - 3, COL_BLACK, 5);
+        drawLine(ctx, px2[0] + 3, y0T + 3, px2[1] - 3, RUN_BOT - 3, COL_BLACK, 7);
       }
     });
   }
