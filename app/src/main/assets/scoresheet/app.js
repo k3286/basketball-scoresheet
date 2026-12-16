@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.68';
-var APP_VERSION_CODE = 70;
+var APP_VERSION = '1.69';
+var APP_VERSION_CODE = 71;
 /* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
 var TEAMS = ['A', 'B'];
 
@@ -643,6 +643,22 @@ document.getElementById('rosterModalCancel').addEventListener('click', function 
 });
 
 /* ---------- 記録 ---------- */
+/* 記録タブの選択状態を全部未選択に戻す（Q切り替え時）。
+   選手選択、ファウル種別・タイムアウト経過分の選択待ち（モーダル）、
+   ボタンに残ったフォーカス（押されたままの見た目）を外す */
+function clearRecordSelection() {
+  selectedPlayer = null;
+  foulTarget = null;
+  toTarget = null;
+  ['foulModal', 'toModal'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  });
+  var active = document.activeElement;
+  if (active && active.blur && active.closest && active.closest('#tab-record')) {
+    active.blur();
+  }
+}
 document.getElementById('quarterBtns').addEventListener('click', function (e) {
   var b = e.target.closest('button[data-q]');
   if (!b) return;
@@ -659,9 +675,11 @@ document.getElementById('quarterBtns').addEventListener('click', function (e) {
     }
   }
   S.quarter = b.dataset.q;
-  /* Qを切り替えたら選手選択を解除する（下ドックも閉じる）。
-     同じQボタンを押したときは選択をそのままにする */
-  if (changed) selectedPlayer = null;
+  /* Qを切り替えたら記録タブの選択状態は全部未選択に戻すのが原則
+     （選手選択・ファウル種別／タイムアウトの選択待ち・ボタンの
+     押されたままの見た目＝フォーカス）。同じQボタンを押したときは
+     選択をそのままにする */
+  if (changed) clearRecordSelection();
   document.querySelectorAll('#quarterBtns button').forEach(function (x) {
     x.classList.toggle('active', x.dataset.q === S.quarter);
   });
@@ -2144,6 +2162,67 @@ function doPrint() {
   img.src = url;
 }
 
+
+/* ---------- 処理中表示と二度押し防止（共通） ----------
+   保存・共有、OCR読み取り、バックアップ、購入・復元、更新確認など、
+   数秒かかる操作は、反応が無いと二度押しして処理が重なり失敗する
+   ことがあった。押した直後に押したボタンを「⏳ 処理中…」にし、
+   同種のボタン全部を無効化する。完了・失敗で元に戻す。
+   beginBusyAction(key, 押したボタン, 無効化するボタン一覧) は
+   終了用の関数を返し、処理中にもう一度呼ばれたら null を返す */
+var busyActions = {};
+var pendingSaveDone = null; /* ブリッジ保存の結果通知で呼ぶ終了関数 */
+function beginBusyAction(key, btn, buttons) {
+  if (busyActions[key]) return null;
+  busyActions[key] = true;
+  buttons = (buttons || []).filter(function (b) { return !!b; });
+  var original = btn ? btn.textContent : '';
+  var wasDisabled = buttons.map(function (b) { return b.disabled; });
+  buttons.forEach(function (b) { b.disabled = true; });
+  if (btn) {
+    btn.textContent = '⏳ 処理中…';
+    btn.setAttribute('aria-busy', 'true');
+  }
+  var finished = false;
+  /* 安全網：結果通知が万一来なくても、ボタンが無効のまま固まらない。
+     保存先選択や購入画面の表示中はそもそも押せないので、60秒で
+     戻しても二度押しにはならない（戻った直後に結果通知が来る） */
+  var timer = setTimeout(function () { finishBusyAction(); }, 60000);
+  function finishBusyAction() {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    delete busyActions[key];
+    if (pendingSaveDone === finishBusyAction) pendingSaveDone = null;
+    buttons.forEach(function (b, i) { b.disabled = wasDisabled[i]; });
+    if (btn) {
+      btn.textContent = original;
+      btn.removeAttribute('aria-busy');
+    }
+  }
+  return finishBusyAction;
+}
+function byIds(ids) {
+  return ids.map(function (id) { return document.getElementById(id); });
+}
+/* シート保存・共有用（ボタンは data-act で拾う） */
+function sheetActionButtons() {
+  return Array.prototype.slice.call(
+    document.querySelectorAll('#tab-sheet button[data-act]'));
+}
+function beginSheetAction(btn) {
+  return beginBusyAction('sheet', btn, sheetActionButtons());
+}
+/* Android 側（SaveBridge）からの保存結果の通知先。
+   成否と失敗理由を残し、処理中表示を終わらせる
+   （表示自体は Android 側の Toast が担う） */
+window.onSaveResult = function (ok, reason) {
+  window.__lastSaveResult = { ok: !!ok, reason: reason || '' };
+  var done = pendingSaveDone;
+  pendingSaveDone = null;
+  if (done) done();
+};
+
 /* ---------- ファイル保存・共有の共通処理 ----------
    Android アプリ内ではブリッジ（AndroidSave / AndroidShare）へ渡す。
    シート画像・PDFは1〜2MBあるため、base64 を一度に渡さず
@@ -2178,7 +2257,8 @@ var BRIDGE_CHUNK_BYTES = 192 * 1024; /* 3の倍数：各分割が単独で base6
 /* blob をブリッジへ送る。prefix は 'saveFile' / 'shareFile'。
    分割送信（<prefix>Begin/Chunk/End）があればそちらを使い、
    無ければ従来の <prefix>(base64, fileName, mimeType) を呼ぶ */
-function sendBlobToBridge(blob, bridge, prefix, fileName, mimeType, onError) {
+function sendBlobToBridge(blob, bridge, prefix, fileName, mimeType, onError, onHandedOff) {
+  onHandedOff = onHandedOff || function () {};
   function fail(reason) { if (onError) onError(reason); }
   var chunked = bridge && typeof bridge[prefix + 'Begin'] === 'function' &&
     typeof bridge[prefix + 'Chunk'] === 'function' &&
@@ -2186,7 +2266,7 @@ function sendBlobToBridge(blob, bridge, prefix, fileName, mimeType, onError) {
   if (!chunked) {
     blobToBase64(blob, function (b64) {
       if (!b64) { fail('ファイルの読み取りに失敗しました'); return; }
-      try { bridge[prefix](b64, fileName, mimeType); }
+      try { bridge[prefix](b64, fileName, mimeType); onHandedOff(); }
       catch (e) { fail('アプリへの受け渡しに失敗しました（' + (e && e.message ? e.message : e) + '）'); }
     });
     return;
@@ -2210,27 +2290,45 @@ function sendBlobToBridge(blob, bridge, prefix, fileName, mimeType, onError) {
       }
       if (!bridge[prefix + 'End']()) {
         fail('保存の準備に失敗しました（データがそろいませんでした）');
+        return;
       }
+      onHandedOff();
     } catch (e) {
       try { if (typeof bridge[prefix + 'Abort'] === 'function') bridge[prefix + 'Abort'](); } catch (e2) {}
       fail(e && e.message ? e.message : String(e));
     }
   }, function () { fail('ファイルの読み取りに失敗しました'); });
 }
-/* blob をファイルとして保存する（ブリッジ優先、無ければダウンロード） */
-function saveBlobAsFile(blob, fileName, mimeType, onError) {
+/* blob をファイルとして保存する（ブリッジ優先、無ければダウンロード）。
+   onDone は処理の終了通知（処理中表示を戻すため）。ブリッジ保存では
+   保存先選択と書き込みが終わって onSaveResult が来るまで待つ */
+function saveBlobAsFile(blob, fileName, mimeType, onError, onDone) {
+  var hasDone = !!onDone; /* シート保存だけが結果通知を待つ（バックアップ保存は待たない） */
+  onDone = onDone || function () {};
+  function fail(reason) {
+    if (pendingSaveDone === onDone) pendingSaveDone = null;
+    if (onError) onError(reason);
+    onDone();
+  }
+  if (!blob || !blob.size) { fail('保存するデータが空でした'); return; }
   if (androidSaveAvailable()) {
-    sendBlobToBridge(blob, window.AndroidSave, 'saveFile', fileName, mimeType, onError);
+    if (hasDone) pendingSaveDone = onDone;
+    sendBlobToBridge(blob, window.AndroidSave, 'saveFile', fileName, mimeType, fail);
     return;
   }
-  var url = URL.createObjectURL(blob);
-  var a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  if (a.parentNode) a.parentNode.removeChild(a);
-  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  try {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    if (a.parentNode) a.parentNode.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    onDone();
+  } catch (e) {
+    fail('ダウンロードを開始できませんでした');
+  }
 }
 /* ファイル名に使えない文字を取り除く */
 function sanitizeFileName(name) {
@@ -2273,21 +2371,23 @@ function sheetImageFileName() { return sheetFileName('png'); }
    Android アプリ内では保存ブリッジ経由で、保存先を選んで保存する。
    ブリッジが無い環境では canvas.toBlob → ダウンロードリンク方式。
    失敗したら理由を表示する（印刷へ黙って切り替えない） */
-function saveSheetImage() {
+function saveSheetImage(done) {
+  done = done || function () {};
   drawSheetCanvas();
   var canvas = document.getElementById('sheetCanvas');
-  if (!canvas) return;
+  if (!canvas) { alert('画像の保存に失敗しました。\n（シートが表示されていません）'); done(); return; }
   var fileName = sheetImageFileName();
   function fail(reason) {
     alert('画像の保存に失敗しました。' + (reason ? '\n（' + reason + '）' : ''));
   }
   if (typeof canvas.toBlob === 'function') {
     canvas.toBlob(function (blob) {
-      if (!blob) { fail('画像の作成に失敗しました'); return; }
-      saveBlobAsFile(blob, fileName, 'image/png', fail);
+      if (!blob) { fail('画像の作成に失敗しました'); done(); return; }
+      saveBlobAsFile(blob, fileName, 'image/png', fail, done);
     }, 'image/png');
   } else {
     fail('画像の作成に失敗しました');
+    done();
   }
 }
 
@@ -2384,7 +2484,7 @@ function sheetJpegBytes(canvas, cb) {
 function sheetPdfBlob(cb) {
   drawSheetCanvas();
   var canvas = document.getElementById('sheetCanvas');
-  if (!canvas) return;
+  if (!canvas) { cb(null, sheetPdfFileName()); return; }
   var fileName = sheetPdfFileName();
   sheetJpegBytes(canvas, function (bytes) {
     if (!bytes) { cb(null, fileName); return; }
@@ -2392,12 +2492,13 @@ function sheetPdfBlob(cb) {
     cb(new Blob([pdf], { type: 'application/pdf' }), fileName);
   });
 }
-function saveSheetPdf() {
+function saveSheetPdf(done) {
+  done = done || function () {};
   sheetPdfBlob(function (blob, fileName) {
-    if (!blob) { alert('PDFの作成に失敗しました。'); return; }
+    if (!blob) { alert('PDFの作成に失敗しました。'); done(); return; }
     saveBlobAsFile(blob, fileName, 'application/pdf', function (reason) {
       alert('PDFの保存に失敗しました。' + (reason ? '\n（' + reason + '）' : ''));
-    });
+    }, done);
   });
 }
 /* 保存・共有ボタンの配線は、共有セクション末尾の委譲ハンドラに一本化
@@ -2410,50 +2511,67 @@ function saveSheetPdf() {
 function androidShareAvailable() {
   return !!(window.AndroidShare && typeof window.AndroidShare.shareFile === 'function');
 }
-function shareBlobAsFile(blob, fileName, mimeType) {
+/* onDone は処理の終了通知。共有は共有先を選ぶ画面が開いた時点で
+   終わりとする（その先の送信結果はアプリでは分からないため） */
+function shareBlobAsFile(blob, fileName, mimeType, onDone) {
+  onDone = onDone || function () {};
+  if (!blob || !blob.size) { alert('共有の準備に失敗しました。\n（共有するデータが空でした）'); onDone(); return; }
   if (androidShareAvailable()) {
     sendBlobToBridge(blob, window.AndroidShare, 'shareFile', fileName, mimeType, function (reason) {
       alert('共有の準備に失敗しました。' + (reason ? '\n（' + reason + '）' : ''));
-    });
+      onDone();
+    }, onDone);
     return;
   }
   if (navigator.share && typeof File === 'function') {
     var f = new File([blob], fileName, { type: mimeType });
     if (navigator.canShare && navigator.canShare({ files: [f] })) {
-      navigator.share({ files: [f] }).catch(function () {});
+      navigator.share({ files: [f] }).then(onDone, onDone);
       return;
     }
   }
   alert('この環境では共有できません。保存してから送ってください。');
+  onDone();
 }
-function shareSheetPdf() {
+function shareSheetPdf(done) {
+  done = done || function () {};
   sheetPdfBlob(function (blob, fileName) {
-    if (!blob) { alert('PDFの作成に失敗しました。'); return; }
-    shareBlobAsFile(blob, fileName, 'application/pdf');
+    if (!blob) { alert('PDFの作成に失敗しました。'); done(); return; }
+    shareBlobAsFile(blob, fileName, 'application/pdf', done);
   });
 }
-function shareSheetImage() {
+function shareSheetImage(done) {
+  done = done || function () {};
   drawSheetCanvas();
   var canvas = document.getElementById('sheetCanvas');
-  if (!canvas) return;
+  if (!canvas) { alert('画像の作成に失敗しました。'); done(); return; }
   if (typeof canvas.toBlob === 'function') {
     canvas.toBlob(function (blob) {
-      if (!blob) { alert('画像の作成に失敗しました。'); return; }
-      shareBlobAsFile(blob, sheetImageFileName(), 'image/png');
+      if (!blob) { alert('画像の作成に失敗しました。'); done(); return; }
+      shareBlobAsFile(blob, sheetImageFileName(), 'image/png', done);
     }, 'image/png');
   } else {
     alert('画像の作成に失敗しました。');
+    done();
   }
 }
 /* 保存・共有ボタン（シート上部と下部の両方）を data-act で振り分ける */
 document.getElementById('tab-sheet').addEventListener('click', function (e) {
   var b = e.target.closest('button[data-act]');
   if (!b) return;
+  var finish = beginSheetAction(b);
+  if (!finish) return; /* 処理中の二度押しは無視する */
   var act = b.dataset.act;
-  if (act === 'saveImage') saveSheetImage();
-  else if (act === 'shareImage') shareSheetImage();
-  else if (act === 'savePdf') saveSheetPdf();
-  else if (act === 'sharePdf') shareSheetPdf();
+  try {
+    if (act === 'saveImage') saveSheetImage(finish);
+    else if (act === 'shareImage') shareSheetImage(finish);
+    else if (act === 'savePdf') saveSheetPdf(finish);
+    else if (act === 'sharePdf') shareSheetPdf(finish);
+    else finish();
+  } catch (err) {
+    finish();
+    throw err;
+  }
 });
 
 /* スコアシートプレビューの拡大・縮小（スマホでは全体表示だと文字が読めないため。
@@ -2996,12 +3114,13 @@ function buildBackupPayload() {
     exportedAt: new Date().toISOString(), data: data
   };
 }
-function exportBackup() {
+function exportBackup(done) {
+  done = done || function () {};
   var payload = buildBackupPayload();
   var blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
   saveBlobAsFile(blob, 'basketball-scoresheet-backup-' + backupStamp() + '.json', 'application/json', function (reason) {
     alert('バックアップの書き出しに失敗しました。' + (reason ? '\n（' + reason + '）' : ''));
-  });
+  }, done);
 }
 function backupSummary(payload) {
   var lines = [];
@@ -3036,26 +3155,50 @@ function handleBackupText(text) {
   alert('バックアップから戻しました。');
   location.reload();
 }
-window.onBackupFile = function (text) { handleBackupText(text); };
+var backupFinish = null; /* バックアップ操作の処理中表示の終了関数 */
+function finishBackupBusy() {
+  var f = backupFinish; backupFinish = null; if (f) f();
+}
+function backupButtons() {
+  return byIds(['btnBackupExport', 'btnBackupImport', 'btnAutoBackupRestore']);
+}
+window.onBackupFile = function (text) { finishBackupBusy(); handleBackupText(text); };
 window.onBackupError = function (code) {
+  finishBackupBusy();
   if (code === 1) return; /* キャンセル時は何もしない */
   alert('バックアップファイルを開けませんでした。');
 };
-document.getElementById('btnBackupExport').addEventListener('click', exportBackup);
-document.getElementById('btnBackupImport').addEventListener('click', function () {
+document.getElementById('btnBackupExport').addEventListener('click', function (e) {
+  var finish = beginBusyAction('backup', e.currentTarget, backupButtons());
+  if (!finish) return;
+  exportBackup(finish);
+});
+document.getElementById('btnBackupImport').addEventListener('click', function (e) {
+  var finish = beginBusyAction('backup', e.currentTarget, backupButtons());
+  if (!finish) return;
+  backupFinish = finish;
   if (window.AndroidBackup && typeof window.AndroidBackup.pickBackup === 'function') {
-    window.AndroidBackup.pickBackup();
+    try { window.AndroidBackup.pickBackup(); }
+    catch (err) { finishBackupBusy(); alert('バックアップファイルを開けませんでした。'); }
   } else {
     document.getElementById('backupFileInput').click();
+    /* ファイル選択をキャンセルすると change が来ないので、
+       画面に戻ってきたら処理中表示を終わらせる */
+    window.addEventListener('focus', function onFocus() {
+      window.removeEventListener('focus', onFocus);
+      setTimeout(function () {
+        if (!document.getElementById('backupFileInput').files.length) finishBackupBusy();
+      }, 800);
+    });
   }
 });
 document.getElementById('backupFileInput').addEventListener('change', function (e) {
   var f = e.target.files && e.target.files[0];
   e.target.value = '';
-  if (!f) return;
+  if (!f) { finishBackupBusy(); return; }
   var reader = new FileReader();
-  reader.onload = function () { handleBackupText(String(reader.result || '')); };
-  reader.onerror = function () { alert('バックアップファイルを開けませんでした。'); };
+  reader.onload = function () { finishBackupBusy(); handleBackupText(String(reader.result || '')); };
+  reader.onerror = function () { finishBackupBusy(); alert('バックアップファイルを開けませんでした。'); };
   reader.readAsText(f);
 });
 
@@ -3112,10 +3255,14 @@ document.getElementById('btnAutoBackupRestore').addEventListener('click', functi
 document.getElementById('abModalList').addEventListener('click', function (e) {
   var b = e.target.closest('button[data-ab]');
   if (!b) return;
+  var finish = beginBusyAction('backup', b,
+    Array.prototype.slice.call(document.getElementById('abModalList').querySelectorAll('button[data-ab]')));
+  if (!finish) return;
   var list = loadAutoBackups();
   var p = list[Number(b.dataset.ab)];
   document.getElementById('abModal').classList.add('hidden');
   if (p) handleBackupText(JSON.stringify(p));
+  finish();
 });
 document.getElementById('abModalCancel').addEventListener('click', function () {
   document.getElementById('abModal').classList.add('hidden');
@@ -3182,7 +3329,12 @@ function renderRemoveAdsState() {
   }
   if (st && adsRemoved) st.textContent = '購入済みです。広告は表示されません。';
 }
+var billingFinish = null; /* 購入・復元の処理中表示の終了関数 */
+function finishBillingBusy() {
+  var f = billingFinish; billingFinish = null; if (f) f();
+}
 window.__onAdsRemoved = function (removed) {
+  finishBillingBusy();
   adsRemoved = !!removed;
   renderRemoveAdsState();
   var active = document.querySelector('#tabs button.active');
@@ -3195,16 +3347,24 @@ window.__onRemoveAdsPrice = function (price) {
 window.__onBillingMessage = function (msg) {
   var st = document.getElementById('removeAdsStatus');
   if (st && msg) st.textContent = msg;
+  finishBillingBusy();
 };
-document.getElementById('btnRemoveAds').addEventListener('click', function () {
+function billingButtons() { return byIds(['btnRemoveAds', 'btnRestorePurchase']); }
+document.getElementById('btnRemoveAds').addEventListener('click', function (e) {
+  var finish = beginBusyAction('billing', e.currentTarget, billingButtons());
+  if (!finish) return;
+  billingFinish = finish;
   if (window.AndroidBilling && window.AndroidBilling.buyRemoveAds) {
-    try { window.AndroidBilling.buyRemoveAds(); return; } catch (e) { /* 下の案内へ */ }
+    try { window.AndroidBilling.buyRemoveAds(); return; } catch (err) { /* 下の案内へ */ }
   }
   window.__onBillingMessage('この画面では購入できません。アプリからお試しください。');
 });
-document.getElementById('btnRestorePurchase').addEventListener('click', function () {
+document.getElementById('btnRestorePurchase').addEventListener('click', function (e) {
+  var finish = beginBusyAction('billing', e.currentTarget, billingButtons());
+  if (!finish) return;
+  billingFinish = finish;
   if (window.AndroidBilling && window.AndroidBilling.restorePurchases) {
-    try { window.AndroidBilling.restorePurchases(); return; } catch (e) { /* 下の案内へ */ }
+    try { window.AndroidBilling.restorePurchases(); return; } catch (err) { /* 下の案内へ */ }
   }
   window.__onBillingMessage('この画面では復元できません。アプリからお試しください。');
 });
@@ -3309,7 +3469,12 @@ function applyBg() {
       : bgSetting.kind === 'color' ? '色（' + bgSetting.color + '）' : 'デフォルト');
   }
 }
+var bgFinish = null; /* 背景写真選択の処理中表示の終了関数 */
+function finishBgBusy() {
+  var f = bgFinish; bgFinish = null; if (f) f();
+}
 window.__bgPicked = function (dataUrl) {
+  finishBgBusy();
   if (!dataUrl) return;
   bgSetting = { kind: 'image', color: '', data: dataUrl, overlay: bgSetting.overlay || 85 };
   saveBgSetting();
@@ -3334,7 +3499,10 @@ window.__bgPicked = function (dataUrl) {
   var pick = document.getElementById('btnBgPick');
   var fileInput = document.getElementById('bgFileInput');
   if (pick) {
-    pick.addEventListener('click', function () {
+    pick.addEventListener('click', function (e) {
+      var finish = beginBusyAction('bg', e.currentTarget, byIds(['btnBgPick', 'btnBgReset']));
+      if (!finish) return;
+      bgFinish = finish;
       if (window.AndroidBg && typeof AndroidBg.pickImage === 'function') {
         AndroidBg.pickImage();
       } else if (fileInput) {
@@ -3359,7 +3527,7 @@ window.__bgPicked = function (dataUrl) {
         URL.revokeObjectURL(url);
         window.__bgPicked(c.toDataURL('image/jpeg', 0.82));
       };
-      img.onerror = function () { URL.revokeObjectURL(url); };
+      img.onerror = function () { URL.revokeObjectURL(url); finishBgBusy(); };
       img.src = url;
     });
   }
@@ -4184,7 +4352,21 @@ function ocrParseSheetRow(cells) {
   return { no: rightNo, name: name, license: license };
 }
 
+var ocrFinish = null; /* OCR取り込みの処理中表示の終了関数 */
+function finishOcrBusy() {
+  var f = ocrFinish; ocrFinish = null; if (f) f();
+}
+function ocrButtons() {
+  return byIds(['ocrCapture', 'ocrPick', 'ocrCropRun', 'ocrCropFull'])
+    .concat(Array.prototype.slice.call(document.querySelectorAll('.ocr-open')));
+}
+function beginOcrBusy(btn) {
+  var finish = beginBusyAction('ocr', btn, ocrButtons());
+  if (finish) ocrFinish = finish;
+  return finish;
+}
 function openOcrSource(team) {
+  if (busyActions.ocr) return;
   ocrTeam = team;
   if (!ocrAvailable()) {
     voiceStatus('メンバー表の取り込みはこの環境では使えません（Androidアプリで開いてください）');
@@ -4194,19 +4376,23 @@ function openOcrSource(team) {
     'メンバー表を取り込む（チーム' + team + '）';
   document.getElementById('ocrSourceModal').classList.remove('hidden');
 }
-document.getElementById('ocrCapture').addEventListener('click', function () {
+document.getElementById('ocrCapture').addEventListener('click', function (e) {
+  if (!beginOcrBusy(e.currentTarget)) return;
   document.getElementById('ocrSourceModal').classList.add('hidden');
   try {
     window.AndroidOcr.capture();
   } catch (e) {
+    finishOcrBusy();
     voiceStatus('カメラを起動できませんでした');
   }
 });
-document.getElementById('ocrPick').addEventListener('click', function () {
+document.getElementById('ocrPick').addEventListener('click', function (e) {
+  if (!beginOcrBusy(e.currentTarget)) return;
   document.getElementById('ocrSourceModal').classList.add('hidden');
   try {
     window.AndroidOcr.pick();
   } catch (e) {
+    finishOcrBusy();
     voiceStatus('写真の選択を開けませんでした');
   }
 });
@@ -4321,6 +4507,7 @@ function zoomOcrCropBy(factor) {
 
 /* ネイティブ側からプレビュー画像が届いたら範囲選択画面を開く */
 window.onOcrImageReady = function (json) {
+  finishOcrBusy();
   var data = null;
   try { data = JSON.parse(json); } catch (e) { data = null; }
   if (!data || !data.preview) {
@@ -4551,22 +4738,26 @@ document.getElementById('ocrCropBottom').addEventListener('click', function () {
   ocrCropRect = { l: 0.03, t: 0.50, r: 0.97, b: 0.98 };
   layoutOcrCropRect();
 });
-document.getElementById('ocrCropRun').addEventListener('click', function () {
+document.getElementById('ocrCropRun').addEventListener('click', function (e) {
+  if (!beginOcrBusy(e.currentTarget)) return;
   var r = ocrCropRect;
   closeOcrCrop();
   voiceStatus('メンバー表を読み取っています…');
   try {
     window.AndroidOcr.recognizeRegion(r.l, r.t, r.r, r.b);
   } catch (e) {
+    finishOcrBusy();
     voiceStatus('読み取りを開始できませんでした');
   }
 });
-document.getElementById('ocrCropFull').addEventListener('click', function () {
+document.getElementById('ocrCropFull').addEventListener('click', function (e) {
+  if (!beginOcrBusy(e.currentTarget)) return;
   closeOcrCrop();
   voiceStatus('メンバー表を読み取っています…');
   try {
     window.AndroidOcr.recognizeFull();
   } catch (e) {
+    finishOcrBusy();
     voiceStatus('読み取りを開始できませんでした');
   }
 });
@@ -4668,6 +4859,7 @@ document.getElementById('ocrDoneClose').addEventListener('click', closeOcrDone);
 
 
 window.onOcrResult = function (json) {
+  finishOcrBusy();
   var data = null;
   try { data = JSON.parse(json); } catch (e) { data = null; }
   var lines = (data && data.lines) || [];
@@ -4686,6 +4878,7 @@ window.onOcrResult = function (json) {
   openOcrModal(rows);
 };
 window.onOcrError = function (code, detail) {
+  finishOcrBusy();
   if (code === 1) {
     voiceStatus('メンバー表の取り込みをキャンセルしました');
     return;
@@ -4778,19 +4971,40 @@ setVoiceTeam('A');
 var UPDATE_INFO_URL = 'https://k3286.github.io/basketball-scoresheet/version.json';
 var UPDATE_DISMISS_KEY = 'basketball-scoresheet-update-dismissed';
 
-function checkForUpdate() {
-  if (!window.fetch) return;
+/* manual=true のときは設定タブの「更新を確認する」からで、
+   結果（最新／新しい版／確認できない）をその場に表示する。
+   起動時の自動確認は従来どおり、新しい版があるときだけ知らせる */
+function checkForUpdate(manual) {
+  var btn = document.getElementById('btnCheckUpdate');
+  var finish = beginBusyAction('update', manual ? btn : null, [btn]);
+  if (!finish) return;
+  function status(msg) {
+    var st = document.getElementById('updateCheckStatus');
+    if (st && manual) st.textContent = msg;
+  }
+  if (!window.fetch) { status('更新を確認できませんでした。'); finish(); return; }
   fetch(UPDATE_INFO_URL + '?t=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(function (info) {
-      if (!info || typeof info.versionCode !== 'number') return;
-      if (info.versionCode <= APP_VERSION_CODE) return;
+      finish();
+      if (!info || typeof info.versionCode !== 'number') {
+        status('更新を確認できませんでした。');
+        return;
+      }
+      if (info.versionCode <= APP_VERSION_CODE) {
+        status('最新版です（バージョン ' + APP_VERSION + '）。');
+        return;
+      }
+      status('新しい版 ' + (info.versionName || '') + ' があります。');
       var dismissed = 0;
       dismissed = parseInt(readText(UPDATE_DISMISS_KEY) || '0', 10) || 0;
-      if (dismissed >= info.versionCode) return;
+      if (!manual && dismissed >= info.versionCode) return;
       showUpdateBanner(info);
     })
-    .catch(function () { /* 取得できないときは何もしない */ });
+    .catch(function () {
+      finish();
+      status('更新を確認できませんでした。通信環境をご確認ください。');
+    });
 }
 
 function showUpdateBanner(info) {
@@ -4825,4 +5039,10 @@ function showUpdateBanner(info) {
   else if (document.body) document.body.insertBefore(bar, document.body.firstChild);
 }
 
-window.addEventListener('load', function () { setTimeout(checkForUpdate, 1500); });
+window.addEventListener('load', function () {
+  setTimeout(function () { checkForUpdate(false); }, 1500);
+});
+(function wireUpdateCheck() {
+  var btn = document.getElementById('btnCheckUpdate');
+  if (btn) btn.addEventListener('click', function () { checkForUpdate(true); });
+})();

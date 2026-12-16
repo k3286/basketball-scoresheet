@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.68</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.69</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -361,7 +361,7 @@
     </div>
     <p class="hint">音声入力で聞き取りが始まったときと、記録が入ったときに振動で知らせます。振動が不要な場合はオフにしてください。設定はこの端末にだけ保存されます。</p>
     <h2>広告</h2>
-    <p class="hint">本アプリは無料で、試合情報タブと設定タブ（試合一覧画面を含む）の下部にバナー広告を表示します。買い切りで広告を消すこともできます（購入後はすべての広告が表示されなくなります）。</p>
+    <p class="hint">本アプリは無料で、試合情報タブと設定タブ（試合一覧画面を含む）の下部にバナー広告を表示します。買い切りで広告を消すこともできます（購入後はすべての広告が表示されなくなります）。購入いただくと、アプリの開発・運営の活動費に役立ちます。</p>
     <div>
       <button id="btnRemoveAds" type="button" class="btn-line">🚫 広告を消す（買い切り）</button>
       <button id="btnRestorePurchase" type="button" class="btn-line">↩ 購入を復元</button>
@@ -373,7 +373,9 @@
       <button type="button" class="info-row info-link" id="linkHelp">使い方（ヘルプ）<span class="info-chev">›</span></button>
       <button type="button" class="info-row info-link" id="linkPrivacy">プライバシーポリシー<span class="info-chev">›</span></button>
       <button type="button" class="info-row info-link" id="linkFeedback">フィードバックを送る<span class="info-chev">›</span></button>
+      <button type="button" class="info-row info-link" id="btnCheckUpdate">更新を確認する<span class="info-chev">›</span></button>
     </div>
+    <p class="hint" id="updateCheckStatus"></p>
     <p class="hint">リンクはブラウザで開きます。感想・不具合・ご要望は「フィードバックを送る」からどうぞ。</p>
     </div>
   </section>
