@@ -344,7 +344,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun connectBilling(onReady: () -> Unit, onFail: () -> Unit = {}) {
+    private fun connectBilling(onFail: () -> Unit = {}, onReady: () -> Unit) {
         val client = billingClient
         if (client == null) { onFail(); return }
         if (client.isReady) { onReady(); return }
