@@ -11,8 +11,8 @@ android {
         applicationId = "jp.k3286.basketballscoresheet"
         minSdk = 26
         targetSdk = 36
-        versionCode = 74
-        versionName = "1.72"
+        versionCode = 75
+        versionName = "1.73"
     }
 
     buildTypes {
