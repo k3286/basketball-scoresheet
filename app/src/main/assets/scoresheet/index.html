@@ -108,7 +108,7 @@
     <div class="binder-title">バスケ<br>スコアシート</div>
     <!-- バージョン表記は静的に書く（app.js から差し込むと遅れて現れてチラつく）。
          app.js の APP_VERSION と一致させること（テストで担保） -->
-    <div class="binder-version" id="binderVersion">バージョン 1.73</div>
+    <div class="binder-version" id="binderVersion">バージョン 1.74</div>
     <div class="binder-credit">作：バスケおっさん</div>
   </div>
       </div>
@@ -155,6 +155,9 @@
 <main>
   <!-- ===== 試合情報 ===== -->
   <section id="tab-info" class="tabpage active">
+    <div class="danger-zone">
+      <button id="btnNewGame" type="button" class="danger">新しい試合（今の試合は過去の試合に自動保存）</button>
+    </div>
     <h2>試合情報</h2>
     <div class="form-grid info-grid">
       <label class="hist-label span-all">大会名 <span class="input-row"><input type="text" id="gTournament" placeholder="例）第○回 バスケットボール大会"><button type="button" class="mic-btn" title="音声入力">🎤</button><button type="button" class="hist-btn" data-hist-btn="tournament" title="履歴から選ぶ">▼</button></span><div class="hist-list" id="tournamentHist" style="display:none"></div></label>
@@ -186,9 +189,6 @@
           <option value="10">10分</option>
         </select>
       </label>
-    </div>
-    <div class="danger-zone">
-      <button id="btnNewGame" type="button" class="danger">新しい試合（今の試合は過去の試合に自動保存）</button>
     </div>
     <div id="practiceSection">
       <h2>練習モード</h2>

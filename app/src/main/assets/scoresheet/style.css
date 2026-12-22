@@ -303,6 +303,8 @@ button.guide-delete-btn { color: #c62828; border-color: #ef9a9a; }
 .sheet-actions .sa-group { display: inline-flex; gap: 8px; flex-wrap: wrap; }
 .sheet-actions-bottom { margin-top: 10px; margin-bottom: 2px; }
 .sheet-actions button { background: var(--accent); color: #fff; border: none; padding: 11px 16px; border-radius: 8px; font-size: 15px; font-weight: bold; }
+.sheet-actions button:disabled { opacity: .55; cursor: wait; }
+.sheet-actions button[aria-busy="true"] { opacity: .85; }
 .help-toggle {
   justify-self: start;
   background: #fff; color: #1565c0; border: 1px solid #1565c0; border-radius: 8px;
@@ -528,6 +530,7 @@ button.guide-delete-btn { color: #c62828; border-color: #ef9a9a; }
 /* 白枠ボタンの共通スタイル（バックアップ系も同じ見た目に揃える） */
 .btn-line { padding: 9px 12px; border: 1px solid #37474f; color: #37474f; background: #fff; border-radius: 8px; font-size: 14px; }
 .btn-line:disabled { opacity: .55; }
+button[aria-busy="true"] { opacity: .85; cursor: wait; }
 /* 狭い画面ではルール設定のチェックを縦並びにして、ラベルの中途半端な改行を防ぐ */
 @media (max-width: 600px) {
   .form-grid.checks { grid-template-columns: 1fr; }

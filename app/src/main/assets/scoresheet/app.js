@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.73';
-var APP_VERSION_CODE = 75;
+var APP_VERSION = '1.74';
+var APP_VERSION_CODE = 76;
 /* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
 var TEAMS = ['A', 'B'];
 
