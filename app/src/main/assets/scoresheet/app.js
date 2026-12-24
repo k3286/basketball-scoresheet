@@ -9,8 +9,8 @@
    ============================================================ */
 'use strict';
 
-var APP_VERSION = '1.74';
-var APP_VERSION_CODE = 76;
+var APP_VERSION = '1.75';
+var APP_VERSION_CODE = 77;
 /* 両チームのキー（A=白 / B=青）。走査はすべてこの定数を使う */
 var TEAMS = ['A', 'B'];
 
@@ -160,7 +160,7 @@ function load() { return loadFrom(storeKey()); }
 var S = load() || defaultState();
 function save() { writeJson(storeKey(), S); }
 /* 記録系の変更後に共通で呼ぶ保存＋再描画（記録タブとシート） */
-function saveAndRenderRecordSheet() { save(); renderRecord(); renderSheet(); }
+function saveAndRenderRecordSheet() { save(); renderRecord(); requestSheetRender(); }
 function snapshot() {
   S.history.push(JSON.stringify({
     events: S.events, fouls: S.fouls,
@@ -259,7 +259,7 @@ function switchTab(name) {
   /* タブを切り替えたら先頭から見えるようにする（前のタブのスクロール位置を引き継がない） */
   window.scrollTo(0, 0);
   if (name === 'sheet') renderSheet();
-  if (name === 'record') renderRecord();
+  if (name === 'record') { renderRecord(); if (sheetDirty) requestSheetRender(); }
   if (name === 'fix') renderFix();
   /* 初回案内：最後のステップでシートを開いたら完了。
      記録タブに戻ってきたときは強調を付け直す */
@@ -322,7 +322,7 @@ function bindInfo() {
       S.game.endTime = etS.value; save();
       var m = document.getElementById('gEndTime');
       if (m) m.value = etS.value;
-      renderSheet();
+      requestSheetRender();
     };
   }
   /* 試合情報タブ側で終了時間を変えたら、シートタブ側にも写す */
@@ -364,7 +364,7 @@ function setGameFinished(checked) {
     /* 終了時間が空なら、チェックした時点の現在時刻を入れる（入力済みの場合は何もしない） */
     if (!trimStr(S.game.endTime)) S.game.endTime = nowTimeStr();
   }
-  S.game.finished = !!checked; save(); renderSheet();
+  S.game.finished = !!checked; save(); requestSheetRender();
   syncFinishedUI();
   /* 試合終了にしたら、その時点のデータを自動バックアップする（v29） */
   if (checked && typeof runAutoBackup === 'function') runAutoBackup();
@@ -486,7 +486,7 @@ function toggleStarter(t, idx) {
     if (n >= 5) { alert('先発は5人までです。'); return; }
     p.starter = true;
   }
-  save(); renderRoster(); renderSheet();
+  save(); renderRoster(); requestSheetRender();
 }
 function renderRoster() {
   var root = document.getElementById('rosterEditors');
@@ -618,7 +618,7 @@ function applyRoster(team) {
   save();
   renderRoster();
   renderRecord();
-  renderSheet();
+  requestSheetRender();
   setVoiceTeam(voiceTeam);
   document.getElementById('rosterModal').classList.add('hidden');
   alert('名簿を呼び出しました：' + (team.name || ('チーム' + t)));
@@ -798,7 +798,7 @@ function cancelLastRecord() {
   if (!it) return;
   snapshot();
   deleteFixItem(it);
-  save(); renderFix(); renderRecord(); renderSheet();
+  save(); renderFix(); renderRecord(); requestSheetRender();
 }
 
 /* 記録ドック（画面下に張り付く操作バー）の描画：
@@ -886,7 +886,7 @@ function clearParticipation(team, idx) {
   snapshot();
   delete S.participation[team][idx];
   if (p.starter) p.starter = false;
-  save(); renderRoster(); renderRecord(); renderSheet();
+  save(); renderRoster(); renderRecord(); requestSheetRender();
 }
 
 /* ---------- 交代相手の選択（出場中が5人のとき） ---------- */
@@ -1336,7 +1336,7 @@ function moveFixItem(fromPos, toPos) {
     else if (it.kind === 'foul') S.fouls[it.i].seq = s;
     else if (S.toSeq && S.toSeq[it.team] && S.toSeq[it.team][it.q]) S.toSeq[it.team][it.q][it.ai] = s;
   });
-  save(); renderFix(); renderRecord(); renderSheet();
+  save(); renderFix(); renderRecord(); requestSheetRender();
 }
 (function () {
   var list = document.getElementById('fixList');
@@ -1482,7 +1482,7 @@ function closeEdit() {
 }
 function afterEdit() {
   closeEdit();
-  save(); renderFix(); renderRecord(); renderSheet();
+  save(); renderFix(); renderRecord(); requestSheetRender();
 }
 document.getElementById('editSave').addEventListener('click', function () {
   if (!editTarget) return;
@@ -1570,16 +1570,44 @@ function qColorCanvas(q) {
   return (k === '1' || k === '3') ? COL_RED : COL_BLUE;
 }
 
-/* 公式様式画像の読み込み（非同期。読み込み完了後に再描画する） */
-var formImg = null, formImgLoaded = false;
-(function initFormImage() {
-  if (typeof window.FORM_IMAGE_B64 === 'string' && window.FORM_IMAGE_B64) {
-    formImg = new Image();
-    formImg.onload = function () { formImgLoaded = true; drawSheetCanvas(); };
-    formImg.onerror = function () { formImgLoaded = false; drawSheetCanvas(); };
-    formImg.src = 'data:image/png;base64,' + window.FORM_IMAGE_B64;
+/* 公式様式画像は、シートを初めて描くときまで読み込まない
+   （3319x4291 のデコードで約54MB使うため、起動時には確保しない）。
+   読み込み完了後に再描画する。保存・共有・印刷は ensureFormImage の
+   完了を待ってから描くので、様式なしの画像が出ることはない。 */
+var formImg = null, formImgLoaded = false, formImgState = 'idle'; /* idle|loading|loaded|error|none */
+var formImgWaiters = [];
+function ensureFormImage(cb) {
+  if (formImgState === 'loaded' || formImgState === 'error' || formImgState === 'none') {
+    if (cb) cb();
+    return;
   }
-})();
+  if (cb) formImgWaiters.push(cb);
+  if (formImgState === 'loading') return;
+  if (typeof window.FORM_IMAGE_B64 !== 'string' || !window.FORM_IMAGE_B64) {
+    formImgState = 'none';
+    formImgWaiters.splice(0).forEach(function (f) { f(); });
+    return;
+  }
+  formImgState = 'loading';
+  formImg = new Image();
+  formImg.onload = function () {
+    formImgLoaded = true; formImgState = 'loaded';
+    drawSheetCanvas();
+    formImgWaiters.splice(0).forEach(function (f) { f(); });
+  };
+  formImg.onerror = function () {
+    formImgLoaded = false; formImgState = 'error';
+    drawSheetCanvas();
+    formImgWaiters.splice(0).forEach(function (f) { f(); });
+  };
+  formImg.src = 'data:image/png;base64,' + window.FORM_IMAGE_B64;
+}
+/* 保存・共有・印刷の入口：様式画像がまだなら読み込みを待ってから再実行する */
+function waitFormImage(retry) {
+  if (formImgState === 'loaded' || formImgState === 'error' || formImgState === 'none') return false;
+  ensureFormImage(retry);
+  return true;
+}
 
 function setFont(ctx, size, bold) {
   ctx.font = (bold ? 'bold ' : '') + size + 'px "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif';
@@ -1627,6 +1655,7 @@ function drawLicense(ctx, license, centersX, cy) {
 }
 
 function drawSheetCanvas() {
+  ensureFormImage();
   var canvas = document.getElementById('sheetCanvas');
   if (!canvas) return;
   var ctx = canvas.getContext('2d');
@@ -2120,22 +2149,45 @@ function drawSheetCanvas() {
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-  /* タブレット幅では記録タブの横にスコアシートを同時表示する（プレビュー用canvasへ複写） */
-  var pv = document.getElementById('sheetPreview');
-  if (pv) {
-    var pctx = pv.getContext('2d');
-    if (pctx) { pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.drawImage(canvas, 0, 0); }
+  /* タブレット幅では記録タブの横にスコアシートを同時表示する（プレビュー用canvasへ複写）。
+     プレビューが見えていないときは複写しない（全面コピーは重い）。
+     プレビュー用canvasは表示幅に合わせた 1/3 解像度（index.html）へ縮小複写する。 */
+  if (sheetPreviewVisible()) {
+    var pv = document.getElementById('sheetPreview');
+    if (pv) {
+      var pctx = pv.getContext('2d');
+      if (pctx) { pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.drawImage(canvas, 0, 0, pv.width, pv.height); }
+    }
   }
 }
 
+/* シートが見えているか（シートタブ、またはタブレット幅の記録タブ横プレビュー）。
+   見えていない間の編集では全面描画（3319x4291）をせず、dirty だけ付けて
+   表示されたときに1回描く。保存・共有・印刷は drawSheetCanvas を直接呼ぶ。 */
+var sheetDirty = true;
+function sheetPreviewVisible() {
+  var rec = document.getElementById('tab-record');
+  return !!(rec && rec.classList.contains('active') &&
+    window.matchMedia && window.matchMedia('(min-width: 820px)').matches);
+}
+function sheetVisible() {
+  var sheet = document.getElementById('tab-sheet');
+  return !!((sheet && sheet.classList.contains('active')) || sheetPreviewVisible());
+}
 function renderSheet() {
+  sheetDirty = false;
   drawSheetCanvas();
+}
+function requestSheetRender() {
+  if (sheetVisible()) renderSheet();
+  else sheetDirty = true;
 }
 
 /* ---------- 印刷 ----------
    印刷専用ビュー（#printRoot の img）に canvas の画像を A4 いっぱいに
    配置してから、既存の AndroidPrint ブリッジ（なければブラウザ印刷）を呼ぶ。 */
 function doPrint() {
+  if (waitFormImage(doPrint)) return;
   drawSheetCanvas();
   var canvas = document.getElementById('sheetCanvas');
   var img = document.getElementById('printImg');
@@ -2364,6 +2416,12 @@ function sheetFileName(ext) {
   return sanitizeFileName(parts.join('_') + '.' + ext) || ('scoresheet.' + ext);
 }
 function sheetImageFileName() { return sheetFileName('png'); }
+/* シート canvas の PNG Blob を取り出す共通処理（保存と共有で共用）。
+   取得できなければ cb(null)。 */
+function sheetPngBlob(canvas, cb) {
+  if (typeof canvas.toBlob !== 'function') { cb(null); return; }
+  canvas.toBlob(function (blob) { cb(blob || null); }, 'image/png');
+}
 
 /* ---------- 画像として保存 ----------
    Android アプリ内では保存ブリッジ経由で、保存先を選んで保存する。
@@ -2371,6 +2429,7 @@ function sheetImageFileName() { return sheetFileName('png'); }
    失敗したら理由を表示する（印刷へ黙って切り替えない） */
 function saveSheetImage(done) {
   done = done || function () {};
+  if (waitFormImage(function () { saveSheetImage(done); })) return;
   drawSheetCanvas();
   var canvas = document.getElementById('sheetCanvas');
   if (!canvas) { alert('画像の保存に失敗しました。\n（シートが表示されていません）'); done(); return; }
@@ -2378,15 +2437,10 @@ function saveSheetImage(done) {
   function fail(reason) {
     alert('画像の保存に失敗しました。' + (reason ? '\n（' + reason + '）' : ''));
   }
-  if (typeof canvas.toBlob === 'function') {
-    canvas.toBlob(function (blob) {
-      if (!blob) { fail('画像の作成に失敗しました'); done(); return; }
-      saveBlobAsFile(blob, fileName, 'image/png', fail, done);
-    }, 'image/png');
-  } else {
-    fail('画像の作成に失敗しました');
-    done();
-  }
+  sheetPngBlob(canvas, function (blob) {
+    if (!blob) { fail('画像の作成に失敗しました'); done(); return; }
+    saveBlobAsFile(blob, fileName, 'image/png', fail, done);
+  });
 }
 
 /* ---------- PDFで保存 ----------
@@ -2480,6 +2534,7 @@ function sheetJpegBytes(canvas, cb) {
 /* シート canvas から PDF の Blob を作って cb(blob, fileName) に渡す共通処理
    （PDF保存とPDF共有で共用）。作れなければ cb(null, fileName)。 */
 function sheetPdfBlob(cb) {
+  if (waitFormImage(function () { sheetPdfBlob(cb); })) return;
   drawSheetCanvas();
   var canvas = document.getElementById('sheetCanvas');
   if (!canvas) { cb(null, sheetPdfFileName()); return; }
@@ -2540,18 +2595,14 @@ function shareSheetPdf(done) {
 }
 function shareSheetImage(done) {
   done = done || function () {};
+  if (waitFormImage(function () { shareSheetImage(done); })) return;
   drawSheetCanvas();
   var canvas = document.getElementById('sheetCanvas');
   if (!canvas) { alert('画像の作成に失敗しました。'); done(); return; }
-  if (typeof canvas.toBlob === 'function') {
-    canvas.toBlob(function (blob) {
-      if (!blob) { alert('画像の作成に失敗しました。'); done(); return; }
-      shareBlobAsFile(blob, sheetImageFileName(), 'image/png', done);
-    }, 'image/png');
-  } else {
-    alert('画像の作成に失敗しました。');
-    done();
-  }
+  sheetPngBlob(canvas, function (blob) {
+    if (!blob) { alert('画像の作成に失敗しました。'); done(); return; }
+    shareBlobAsFile(blob, sheetImageFileName(), 'image/png', done);
+  });
 }
 /* 保存・共有ボタン（シート上部と下部の両方）を data-act で振り分ける */
 document.getElementById('tab-sheet').addEventListener('click', function (e) {
@@ -2613,7 +2664,11 @@ document.getElementById('btnZoomOut').addEventListener('click', function () {
 document.getElementById('btnZoomFit').addEventListener('click', function () {
   sheetFit = true; applySheetZoom();
 });
-window.addEventListener('resize', function () { if (sheetFit) applySheetZoom(); });
+window.addEventListener('resize', function () {
+  if (sheetFit) applySheetZoom();
+  /* 回転などでタブレット幅のプレビューが見えるようになったら、未描画分を描く */
+  if (sheetDirty) requestSheetRender();
+});
 document.getElementById('btnUndo').addEventListener('click', undo);
 /* ---------- れんしゅうモード ----------
    本番データ（STORE_KEY）とは別の保存先を使い、架空のサンプル試合で
@@ -2703,7 +2758,7 @@ function isOldPracticeSeed(st) {
   return oldRoster || noOfficials || !st.sample;
 }
 function refreshAll() {
-  bindInfo(); renderRoster(); renderRecord(); renderSheet(); renderFix(); refreshArchiveViews(); updatePracticeUI();
+  bindInfo(); renderRoster(); renderRecord(); requestSheetRender(); renderFix(); refreshArchiveViews(); updatePracticeUI();
 }
 function updatePracticeUI() {
   var p = isPractice();
@@ -4840,7 +4895,7 @@ document.getElementById('ocrApply').addEventListener('click', function () {
       ? { no: rows[i].no, name: rows[i].name, license: rows[i].license }
       : emptyPlayer();
   }
-  save(); renderRoster(); renderRecord(); renderSheet();
+  save(); renderRoster(); renderRecord(); requestSheetRender();
   voiceStatus('チーム' + ocrTeam + 'に ' + rows.length + ' 人を登録しました');
   showOcrDone(ocrTeam, rows.length);
 });
