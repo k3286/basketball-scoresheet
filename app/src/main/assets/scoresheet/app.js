@@ -115,6 +115,7 @@ function timeoutPool(q) {
   if (q === '3' || q === '4') return 'H2';
   return 'OT'; /* OT/OT2/OT3 は様式どおり延長の3枠を共有する */
 }
+var TIMEOUT_POOLS = ['H1', 'H2', 'OT'];
 var TIMEOUT_POOL_MAX = { H1: 2, H2: 3, OT: 3 };
 /* クォーターの長さ（分）。設定は game.qLen（8か10）。旧データや不正値は10として扱う */
 function stateQLen(s) {
@@ -1581,6 +1582,10 @@ var SHEET_W = 3319, SHEET_H = 4291;
 var COL_RED = 'rgb(198,30,30)';    // 第1・第3クォーター
 var COL_BLUE = 'rgb(28,38,140)';   // 第2・第4クォーター・延長（OT/OT2/OT3とも青）
 var COL_BLACK = 'rgb(20,20,20)';
+/* 右下スコア欄（Q1〜Q4・OT・最終スコア）の記入線中心xと、OT欄の中心y・記入線の半幅。
+   合計・内訳・斜線で同じ幾何を使うためここに集約する（描画のたびに作り直さない） */
+var SCORE_CELL_CX = { A: 2626, B: 3036 };
+var OT_CELL_Y = 3700, OT_CELL_HALF_W = 121;
 
 function qColorCanvas(q) {
   var k = qKey(q);
@@ -1844,7 +1849,7 @@ function drawSheetCanvas() {
 
   /* ---------- タイムアウト（区分ごとに、取った順に枠へ経過分を記入） ---------- */
   TEAMS.forEach(function (tt) {
-    ['H1', 'H2', 'OT'].forEach(function (pool) {
+    TIMEOUT_POOLS.forEach(function (pool) {
       var entries = [];
       Object.keys(S.timeouts[tt] || {}).forEach(function (qq) {
         if (timeoutPool(qq) !== pool) return;
@@ -1854,7 +1859,7 @@ function drawSheetCanvas() {
         });
       });
       entries.sort(function (a, b) { return a.seq - b.seq; });
-      var maxBoxes = pool === 'H1' ? 2 : 3;
+      var maxBoxes = TIMEOUT_POOL_MAX[pool];
       entries.slice(0, maxBoxes).forEach(function (en, k) {
         var cx = toColCX[k], cy = toRowCY[tt][pool];
         textC(ctx, cx, cy, String(en.minute), 38, qColorCanvas(en.q), true);
@@ -1963,32 +1968,37 @@ function drawSheetCanvas() {
     if (Number(qq) > reachedKey) return;
     var a = qpts['A|' + qq] || 0;
     var b = qpts['B|' + qq] || 0;
-    textC(ctx, 2626, qLineY[qq] - 30, String(a), 46, qColorCanvas(qq), true);
-    textC(ctx, 3036, qLineY[qq] - 30, String(b), 46, qColorCanvas(qq), true);
+    textC(ctx, SCORE_CELL_CX.A, qLineY[qq] - 30, String(a), 46, qColorCanvas(qq), true);
+    textC(ctx, SCORE_CELL_CX.B, qLineY[qq] - 30, String(b), 46, qColorCanvas(qq), true);
   });
   if (reachedKey >= 5) {
-    /* 様式のOT欄には延長の合計を入れる（OT+OT2+OT3） */
-    var otTotA = (qpts['A|5'] || 0) + (qpts['A|6'] || 0) + (qpts['A|7'] || 0);
-    var otTotB = (qpts['B|5'] || 0) + (qpts['B|6'] || 0) + (qpts['B|7'] || 0);
-    textC(ctx, 2626, 3700, String(otTotA), 46, COL_BLUE, true);
-    textC(ctx, 3036, 3700, String(otTotB), 46, COL_BLUE, true);
-    /* 延長が2回以上になったら、内訳をスコア欄左の余白（「スコア」表示の
-       下、x1653〜1958 の空き）に小さく書く。様式の枠・罫線は崩さない */
-    if (reachedKey >= 6) {
-      textC(ctx, 1805, 3435, '延長内訳', 34, COL_BLACK, true);
-      OT_PERIODS.forEach(function (oq, oi) {
-        if (periodOrder(oq) > reachedKey) return;
-        var ok = qKey(oq);
-        textC(ctx, 1805, 3515 + oi * 80,
-          oq + ' ' + (qpts['A|' + ok] || 0) + '-' + (qpts['B|' + ok] || 0),
-          38, COL_BLUE, true);
-      });
-    }
+    /* 様式のOT欄には延長の合計を入れる（OT+OT2+OT3）。
+       延長2回以上では欄を左右に割り、左に合計、右に各延長の内訳を
+       縦に小さく書く。延長1回だけなら内訳は書かず、合計を中央に書く */
+    var otCount = reachedKey - 4; /* 延長回数 1〜3 */
+    var showBreakdown = otCount >= 2;
+    TEAMS.forEach(function (tt) {
+      var cx = SCORE_CELL_CX[tt];
+      var otTot = 0;
+      for (var oi = 0; oi < otCount; oi++) otTot += qpts[tt + '|' + (5 + oi)] || 0;
+      textC(ctx, showBreakdown ? cx - 34 : cx, OT_CELL_Y,
+        String(otTot), 46, COL_BLUE, true);
+      if (!showBreakdown) return;
+      /* 内訳はOT欄の中心に対して上下対称に並べる（2回: ±26 / 3回: -52,0,+52） */
+      var y0 = OT_CELL_Y - (otCount - 1) * 26;
+      for (var oj = 0; oj < otCount; oj++) {
+        textC(ctx, cx + 77, y0 + oj * 52,
+          String(qpts[tt + '|' + (5 + oj)] || 0), 30, COL_BLUE, true);
+      }
+    });
   }
   /* 延長を行わなかったときは、OTのスコア欄に斜線を引く（JBA TOマニュアル） */
   if (game.finished && reachedKey < 5) {
-    drawLine(ctx, 2505, 3732, 2747, 3668, COL_BLACK, 5);
-    drawLine(ctx, 2915, 3732, 3157, 3668, COL_BLACK, 5);
+    TEAMS.forEach(function (tt) {
+      var cx = SCORE_CELL_CX[tt];
+      drawLine(ctx, cx - OT_CELL_HALF_W, OT_CELL_Y + 32,
+        cx + OT_CELL_HALF_W, OT_CELL_Y - 32, COL_BLACK, 5);
+    });
   }
   /* ---------- 左下：TO欄と審判サイン欄（入力された名前だけを様式の線の上に描く） ---------- */
   if (game.scorer) {
@@ -2013,8 +2023,8 @@ function drawSheetCanvas() {
     textC(ctx, 1360, 4167, game.umpire2, fitSize(ctx, game.umpire2, 36, 420, true), COL_BLACK, true);
   }
   if (totals.A > 0 || totals.B > 0 || game.finished) {
-    textC(ctx, 2626, 3858, String(totals.A), 110, COL_BLACK, true);
-    textC(ctx, 3036, 3858, String(totals.B), 110, COL_BLACK, true);
+    textC(ctx, SCORE_CELL_CX.A, 3858, String(totals.A), 110, COL_BLACK, true);
+    textC(ctx, SCORE_CELL_CX.B, 3858, String(totals.B), 110, COL_BLACK, true);
   }
   if (game.finished) {
     var winner = totals.A > totals.B ? teams.A.name : (totals.B > totals.A ? teams.B.name : '');
@@ -2084,9 +2094,9 @@ function drawSheetCanvas() {
         }
       });
       /* 5. タイムアウト：使わなかった枠に横線2本 */
-      ['H1', 'H2', 'OT'].forEach(function (pool) {
+      TIMEOUT_POOLS.forEach(function (pool) {
         var used = timeoutPoolCount(tt, pool === 'H1' ? '1' : (pool === 'H2' ? '3' : 'OT'));
-        var maxBoxes = pool === 'H1' ? 2 : 3;
+        var maxBoxes = TIMEOUT_POOL_MAX[pool];
         for (var kb = used; kb < maxBoxes; kb++) {
           var cxT = toColCX[kb], cyT = toRowCY[tt][pool];
           drawLine(ctx, cxT - 20, cyT - 9, cxT + 20, cyT - 9, COL_BLACK, 4);
